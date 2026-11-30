@@ -41,7 +41,8 @@ export default function Movimientos() {
     categoria: 'reembolso',
     concepto: '',
     monto: '',
-    cuenta_destino: 'paypal'
+    cuenta_destino: 'paypal',
+    tasa: ''
   });
 
   // Formulario Retiro Socio
@@ -125,6 +126,10 @@ export default function Movimientos() {
   // Cuenta/moneda seleccionada para el aporte de capital
   const cuentaFormAporte = todasCuentas.find(c => c.key === formAporte.cuenta_destino);
   const esFormAporteBs = cuentaFormAporte?.moneda === 'BS';
+
+  // Cuenta/moneda seleccionada para el reembolso
+  const cuentaFormReembolso = todasCuentas.find(c => c.key === formReembolso.cuenta_destino);
+  const esFormReembolsoBs = cuentaFormReembolso?.moneda === 'BS';
 
   // Cuentas/monedas seleccionadas para la transferencia
   const cuentaTransOrigen = todasCuentas.find(c => c.key === formTransfer.cuenta_origen);
@@ -559,10 +564,18 @@ export default function Movimientos() {
         const montoNum = parseDecimalInput(formReembolso.monto);
         if (montoNum <= 0) throw new Error("Monto inválido");
 
+        const cuentaSeleccionada = todasCuentas.find(c => c.key === formReembolso.cuenta_destino);
+        const esBs = cuentaSeleccionada?.moneda === 'BS';
+        const tasaUsada = esBs ? (parseTasaInput(formReembolso.tasa) || tasaCambio) : 1;
+        const montoUsd = esBs ? montoNum / tasaUsada : montoNum;
+
         await addDoc(collection(db, 'reembolsos'), {
           categoria: formReembolso.categoria,
           concepto: formReembolso.concepto,
-          monto: montoNum,
+          monto: montoUsd,
+          monto_original: montoNum,
+          moneda_original: esBs ? 'BS' : 'USD',
+          tasa_cambio: esBs ? tasaUsada : null,
           cuenta_destino: formReembolso.cuenta_destino,
           fecha: serverTimestamp()
         });
@@ -573,7 +586,7 @@ export default function Movimientos() {
             updated_at: new Date()
           });
         }
-        setFormReembolso({ categoria: 'reembolso', concepto: '', monto: '', cuenta_destino: 'paypal' });
+        setFormReembolso({ categoria: 'reembolso', concepto: '', monto: '', cuenta_destino: 'paypal', tasa: '' });
         alert("✅ Reembolso registrado.");
       }
     } catch (err) {
@@ -640,9 +653,12 @@ export default function Movimientos() {
         }
         await deleteDoc(doc(db, 'transferencias_internas', item.id));
       } else if (item.tipo_mov === 'reembolso') {
-        if (item.cuenta_destino && item.monto) {
+        if (item.cuenta_destino && (item.monto || item.monto_original)) {
+          const montoReversar = item.moneda_original === 'BS'
+            ? Number(item.monto_original || item.monto || 0)
+            : Number(item.monto || item.monto_original || 0);
           await updateDoc(doc(db, 'caja', 'saldos'), {
-            [item.cuenta_destino]: increment(-Number(item.monto)),
+            [item.cuenta_destino]: increment(-montoReversar),
             updated_at: new Date()
           });
         }
@@ -1254,7 +1270,7 @@ export default function Movimientos() {
 
           {/* CAMPOS: REEMBOLSO */}
           {tipoOperacion === 'reembolso' && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Concepto</label>
                 <input
@@ -1268,9 +1284,9 @@ export default function Movimientos() {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Monto devuelto (USD)</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Monto devuelto ({esFormReembolsoBs ? 'Bs' : 'USD'})</label>
                 <div className="relative">
-                  <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 text-xs font-bold">$</span>
+                  <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 text-xs font-bold">{esFormReembolsoBs ? 'Bs' : '$'}</span>
                   <input
                     type="number" step="0.01" min="0.01"
                     placeholder="0.00"
@@ -1281,6 +1297,30 @@ export default function Movimientos() {
                   />
                 </div>
               </div>
+
+              {esFormReembolsoBs && (
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Tasa de cambio (Bs/$)</label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text" inputMode="decimal"
+                      placeholder={formatearDecimalInput(tasaCambio)}
+                      value={formReembolso.tasa}
+                      onChange={e => setFormReembolso(p => ({ ...p, tasa: e.target.value }))}
+                      className="w-full min-w-0 flex-1 pl-3 pr-3 py-2 border border-slate-300 rounded-lg text-sm font-bold focus:ring-2 focus:ring-brand-500"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setFormReembolso(p => ({ ...p, tasa: formatearDecimalInput(tasaCambio) }))}
+                      title={`Usar la tasa guardada: Bs ${formatearDecimalInput(tasaCambio)}`}
+                      className="shrink-0 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-lg whitespace-nowrap"
+                    >
+                      Usar guardada
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Cuenta de entrada (Destino)</label>
@@ -1582,7 +1622,11 @@ export default function Movimientos() {
                           </div>
                         )}
                         {item.tipo_mov === 'reembolso' && (
-                          <span className="text-emerald-600">+${Number(item.monto).toFixed(2)}</span>
+                          <span className="text-emerald-600">
+                            {item.moneda_original === 'BS'
+                              ? `+Bs ${Number(item.monto_original).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${item.monto ? ` (≈$${Number(item.monto).toFixed(2)})` : ''}`
+                              : `+$${Number(item.monto).toFixed(2)}`}
+                          </span>
                         )}
                         {item.tipo_mov === 'venta' && (
                           <div className="text-right">

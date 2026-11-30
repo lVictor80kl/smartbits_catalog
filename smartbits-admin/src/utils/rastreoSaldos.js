@@ -128,7 +128,7 @@ export function deltaCuenta(mov, cuentaKey, monedaCuenta = 'USD') {
     }
 
     case 'reembolso':
-      return toNum(mov.monto);
+      return toNum(mov.monto_original ?? mov.monto);
 
     case 'venta': {
       // Si hay detalle de la venta, se usa el monto exacto de cada cuenta.
