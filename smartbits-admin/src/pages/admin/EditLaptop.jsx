@@ -1,12 +1,17 @@
-import { useState, useRef, useEffect } from 'react';
-import { Save, ArrowLeft, Image as ImageIcon, CheckCircle, X, Loader2, Plus, DollarSign, Trash2, Flame, AlertTriangle } from 'lucide-react';
+import { useState, useRef, useEffect, useMemo } from 'react';
+import { Save, ArrowLeft, Image as ImageIcon, CheckCircle, X, Loader2, Plus, DollarSign, Trash2, Flame, AlertTriangle, RefreshCw } from 'lucide-react';
 import { Link, useNavigate, useParams, useLocation } from 'react-router-dom';
-import { doc, getDoc, getDocs, updateDoc, collection, addDoc, serverTimestamp, increment } from 'firebase/firestore';
+import { doc, getDoc, getDocs, updateDoc, collection, addDoc, serverTimestamp, increment, writeBatch } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { uploadToCloudinary } from '../../utils/imageOptimizer';
 import { obtenerComisionDeCuenta } from '../../utils/bancos';
 import { useCuentasCaja } from '../../utils/useCuentasCaja';
 import { syncTrackingFromEbay } from '../../utils/syncTrackingFromEbay';
+import {
+  calcularPlanReconciliacion,
+  cargarMovimientosCompraDeItem,
+  aplicarPlanReconciliacionEnBatch,
+} from '../../utils/reconciliarPagosCompra';
 
 
 export default function EditLaptop() {
@@ -60,6 +65,10 @@ export default function EditLaptop() {
   const [pagosCompra, setPagosCompra] = useState([
     { metodoId: 'paypal', bancoNombre: 'PayPal', monto: '', comisionPct: 0 }
   ]);
+  const [pagosInicialesFicha, setPagosInicialesFicha] = useState([]);
+  const [movimientosCompraExistentes, setMovimientosCompraExistentes] = useState([]);
+  const [forzarCrearSinPrevio, setForzarCrearSinPrevio] = useState(false);
+  const [reajusteAplicado, setReajusteAplicado] = useState(false);
   const { todasCuentas, cuentasBS = [], cuentasUSD = [], tasaCambio } = useCuentasCaja();
 
   // Cargar datos actuales del equipo si estamos en modo edición
@@ -182,17 +191,29 @@ export default function EditLaptop() {
             legadosUsd: tieneGastosExtra ? 0 : ((Number(data.costos_adicionales) || 0) + (Number(data.envio_usd) || 0)),
           });
 
+          let pagosCargados = [];
           if (data.pagos_compra && Array.isArray(data.pagos_compra) && data.pagos_compra.length > 0) {
-            setPagosCompra(data.pagos_compra.map(p => ({
+            pagosCargados = data.pagos_compra.map(p => ({
               metodoId: p.metodoId || p.bancoNombre || 'efectivo',
               bancoNombre: p.bancoNombre || 'Método',
               monto: p.monto?.toString() || '',
               comisionPct: p.comisionPct ?? 0
-            })));
+            }));
+            setPagosCompra(pagosCargados);
           } else if (data.precio_ebay) {
-            setPagosCompra([
+            pagosCargados = [
               { metodoId: 'paypal', bancoNombre: 'PayPal', monto: data.precio_ebay.toString(), comisionPct: 0 }
-            ]);
+            ];
+            setPagosCompra(pagosCargados);
+          }
+          setPagosInicialesFicha(pagosCargados);
+
+          try {
+            const movsCompra = await cargarMovimientosCompraDeItem(db, 'laptop', id);
+            setMovimientosCompraExistentes(movsCompra);
+          } catch (movErr) {
+            console.warn('No se pudieron cargar movimientos de compra previos:', movErr);
+            setMovimientosCompraExistentes([]);
           }
         } else {
           alert('El equipo no existe.');
@@ -299,6 +320,32 @@ export default function EditLaptop() {
   const costoTotalUsd = costoTotal;
   const precioPublicado = Number(formData.precio) || 0;
   const gananciaEstimada = precioPublicado - costoTotal;
+
+  const planReconciliacion = useMemo(() => {
+    if (!isEditMode) return null;
+    return calcularPlanReconciliacion({
+      movimientosExistentes: movimientosCompraExistentes,
+      pagosInicialesFicha,
+      pagosActuales: pagosCompra,
+      todasCuentas,
+      tasaCambio,
+      tipo: 'laptop',
+      itemId: id,
+      itemNombre: `${formData.marca} ${formData.modelo}`.trim(),
+      forzarCrearSinPrevio,
+    });
+  }, [
+    isEditMode,
+    movimientosCompraExistentes,
+    pagosInicialesFicha,
+    pagosCompra,
+    todasCuentas,
+    tasaCambio,
+    id,
+    formData.marca,
+    formData.modelo,
+    forzarCrearSinPrevio,
+  ]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -428,10 +475,33 @@ export default function EditLaptop() {
       let newLaptopDoc = null;
       if (isEditMode) {
         const laptopRef = doc(db, 'laptops', id);
-        await updateDoc(laptopRef, {
+        // Consultar estado real más reciente en compras_inventario antes de reconciliar
+        const movsActuales = await cargarMovimientosCompraDeItem(db, 'laptop', id);
+        const planFinal = calcularPlanReconciliacion({
+          movimientosExistentes: movsActuales,
+          pagosInicialesFicha,
+          pagosActuales: pagosCompra,
+          todasCuentas,
+          tasaCambio,
+          tipo: 'laptop',
+          itemId: id,
+          itemNombre: `${formData.marca} ${formData.modelo}`.trim(),
+          forzarCrearSinPrevio,
+        });
+
+        const batch = writeBatch(db);
+        batch.update(laptopRef, {
           ...laptopDataPayload,
           actualizadoEn: serverTimestamp(),
         });
+
+        if (planFinal.requiereReajuste) {
+          setUploadProgress('Reajustando cuentas y movimientos en Finanzas...');
+          aplicarPlanReconciliacionEnBatch(batch, db, planFinal);
+          setReajusteAplicado(true);
+        }
+
+        await batch.commit();
       } else {
         newLaptopDoc = await addDoc(collection(db, 'laptops'), {
           ...laptopDataPayload,
@@ -541,7 +611,11 @@ export default function EditLaptop() {
             <CheckCircle className="w-8 h-8" />
           </div>
           <h2 className="text-2xl font-bold text-green-800 mb-2">¡Cambios Guardados!</h2>
-          <p className="text-green-600">El equipo ha sido actualizado exitosamente.</p>
+          <p className="text-green-600">
+            {reajusteAplicado
+              ? 'El equipo ha sido actualizado y las cuentas/movimientos en Finanzas fueron reajustados.'
+              : 'El equipo ha sido actualizado exitosamente.'}
+          </p>
         </div>
       ) : (
         <>
@@ -1044,6 +1118,59 @@ export default function EditLaptop() {
                 <span>Total Comisiones: <strong className="text-amber-600">+${totalComisiones.toFixed(2)}</strong></span>
                 <span className="font-bold text-slate-800 text-sm">Costo + Comisión: ${costoMasComision.toFixed(2)}</span>
               </div>
+
+              {isEditMode && planReconciliacion?.requiereReajuste && (
+                <div className="mt-2 p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-1.5">
+                  <div className="flex items-center gap-1.5 font-bold text-amber-900">
+                    <RefreshCw className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                    <span>
+                      {planReconciliacion.desfasePrevioDetectado
+                        ? 'Desfase detectado con Finanzas — al guardar se sincronizarán las cuentas:'
+                        : 'Al guardar se reajustarán automáticamente los saldos y movimientos en Finanzas:'}
+                    </span>
+                  </div>
+                  {planReconciliacion.resumenAjustes.length > 0 && (
+                    <ul className="space-y-1 pl-5 list-disc">
+                      {planReconciliacion.resumenAjustes.map((adj) => {
+                        const esReintegro = adj.delta > 0;
+                        const prefijo = adj.moneda === 'BS' ? 'Bs ' : '$';
+                        return (
+                          <li key={adj.cuentaKey} className="font-medium">
+                            <span className="font-bold">{adj.label}:</span>{' '}
+                            <span className={esReintegro ? 'text-emerald-700 font-bold' : 'text-rose-700 font-bold'}>
+                              {esReintegro ? '+' : '-'}{prefijo}{Math.abs(adj.delta).toFixed(2)}
+                            </span>{' '}
+                            <span className="text-amber-800">
+                              ({esReintegro ? 'reintegro a caja' : 'débito de caja'})
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                  <p className="text-[11px] text-amber-700">
+                    Solo se actualiza el movimiento de compra del equipo (los envíos y gastos extra no se alteran).
+                  </p>
+                </div>
+              )}
+
+              {isEditMode && planReconciliacion?.sinMovimientoPrevio && (
+                <div className="mt-2 p-3 rounded-lg bg-slate-100 border border-slate-200 text-xs text-slate-700 space-y-2">
+                  <p>
+                    No se encontró un movimiento previo de compra vinculado en Finanzas para este equipo
+                    (puede ser un registro antiguo o haber sido borrado manualmente).
+                  </p>
+                  <label className="flex items-center gap-2 cursor-pointer select-none font-semibold text-slate-800">
+                    <input
+                      type="checkbox"
+                      checked={forzarCrearSinPrevio}
+                      onChange={(e) => setForzarCrearSinPrevio(e.target.checked)}
+                      className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
+                    />
+                    <span>Registrar este pago en Finanzas y debitar de la(s) cuenta(s) al guardar</span>
+                  </label>
+                </div>
+              )}
             </div>
 
             {/* Observaciones de la compra */}

@@ -1,11 +1,16 @@
-import { useState, useRef, useEffect } from 'react';
-import { Save, ArrowLeft, Image as ImageIcon, CheckCircle, X, Loader2, Plus, DollarSign, Trash2 } from 'lucide-react';
+import { useState, useRef, useEffect, useMemo } from 'react';
+import { Save, ArrowLeft, Image as ImageIcon, CheckCircle, X, Loader2, Plus, DollarSign, Trash2, RefreshCw } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { doc, getDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
+import { doc, getDoc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { uploadToCloudinary } from '../../utils/imageOptimizer';
 import { useCuentasCaja } from '../../utils/useCuentasCaja';
 import { obtenerComisionDeCuenta } from '../../utils/bancos';
+import {
+  calcularPlanReconciliacion,
+  cargarMovimientosCompraDeItem,
+  aplicarPlanReconciliacionEnBatch,
+} from '../../utils/reconciliarPagosCompra';
 
 export default function EditComponent() {
   const { id } = useParams();
@@ -49,8 +54,12 @@ export default function EditComponent() {
   const [pagosCompra, setPagosCompra] = useState([
     { metodoId: 'efectivo', bancoNombre: 'Efectivo', monto: '', comisionPct: 0 }
   ]);
+  const [pagosInicialesFicha, setPagosInicialesFicha] = useState([]);
+  const [movimientosCompraExistentes, setMovimientosCompraExistentes] = useState([]);
+  const [forzarCrearSinPrevio, setForzarCrearSinPrevio] = useState(false);
+  const [reajusteAplicado, setReajusteAplicado] = useState(false);
 
-  const { todasCuentas, cuentasBS = [], cuentasUSD = [] } = useCuentasCaja();
+  const { todasCuentas, cuentasBS = [], cuentasUSD = [], tasaCambio } = useCuentasCaja();
 
   useEffect(() => {
     const fetchComponent = async () => {
@@ -90,17 +99,29 @@ export default function EditComponent() {
           });
           setExistingImages(imgs);
 
+          let pagosCargados = [];
           if (data.pagos_compra && Array.isArray(data.pagos_compra) && data.pagos_compra.length > 0) {
-            setPagosCompra(data.pagos_compra.map(p => ({
+            pagosCargados = data.pagos_compra.map(p => ({
               metodoId: p.metodoId || p.bancoNombre || 'efectivo',
               bancoNombre: p.bancoNombre || 'Método',
               monto: p.monto?.toString() || '',
               comisionPct: p.comisionPct ?? 0
-            })));
+            }));
+            setPagosCompra(pagosCargados);
           } else if (data.costo_compra || data.costo_total) {
-            setPagosCompra([
+            pagosCargados = [
               { metodoId: 'efectivo', bancoNombre: 'Efectivo', monto: String(data.costo_compra || data.costo_total), comisionPct: 0 }
-            ]);
+            ];
+            setPagosCompra(pagosCargados);
+          }
+          setPagosInicialesFicha(pagosCargados);
+
+          try {
+            const movsCompra = await cargarMovimientosCompraDeItem(db, 'componente', id);
+            setMovimientosCompraExistentes(movsCompra);
+          } catch (movErr) {
+            console.warn('No se pudieron cargar movimientos de compra previos del componente:', movErr);
+            setMovimientosCompraExistentes([]);
           }
         } else {
           alert('El componente no existe.');
@@ -165,6 +186,30 @@ export default function EditComponent() {
   const costoTotal = baseCompra + totalComisiones;
   const precioVenta = Number(formData.precio) || 0;
   const gananciaEstimada = precioVenta - costoTotal;
+
+  const planReconciliacion = useMemo(() => {
+    return calcularPlanReconciliacion({
+      movimientosExistentes: movimientosCompraExistentes,
+      pagosInicialesFicha,
+      pagosActuales: pagosCompra,
+      todasCuentas,
+      tasaCambio,
+      tipo: 'componente',
+      itemId: id,
+      itemNombre: (formData.nombre || formData.tipo || '').trim(),
+      forzarCrearSinPrevio,
+    });
+  }, [
+    movimientosCompraExistentes,
+    pagosInicialesFicha,
+    pagosCompra,
+    todasCuentas,
+    tasaCambio,
+    id,
+    formData.nombre,
+    formData.tipo,
+    forzarCrearSinPrevio,
+  ]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -279,7 +324,29 @@ export default function EditComponent() {
       }
 
       const compRef = doc(db, 'componentes', id);
-      await updateDoc(compRef, componentData);
+      const movsActuales = await cargarMovimientosCompraDeItem(db, 'componente', id);
+      const planFinal = calcularPlanReconciliacion({
+        movimientosExistentes: movsActuales,
+        pagosInicialesFicha,
+        pagosActuales: pagosCompra,
+        todasCuentas,
+        tasaCambio,
+        tipo: 'componente',
+        itemId: id,
+        itemNombre: (formData.nombre || formData.tipo || '').trim(),
+        forzarCrearSinPrevio,
+      });
+
+      const batch = writeBatch(db);
+      batch.update(compRef, componentData);
+
+      if (planFinal.requiereReajuste) {
+        setUploadProgress('Reajustando cuentas y movimientos en Finanzas...');
+        aplicarPlanReconciliacionEnBatch(batch, db, planFinal);
+        setReajusteAplicado(true);
+      }
+
+      await batch.commit();
 
       setShowSuccess(true);
       setTimeout(() => navigate('/admin/components'), 1500);
@@ -321,7 +388,11 @@ export default function EditComponent() {
             <CheckCircle className="w-8 h-8" />
           </div>
           <h2 className="text-2xl font-bold text-green-800 mb-2">¡Cambios Guardados!</h2>
-          <p className="text-green-600">El componente ha sido actualizado exitosamente.</p>
+          <p className="text-green-600">
+            {reajusteAplicado
+              ? 'El componente ha sido actualizado y las cuentas/movimientos en Finanzas fueron reajustados.'
+              : 'El componente ha sido actualizado exitosamente.'}
+          </p>
         </div>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-6">
@@ -808,6 +879,59 @@ export default function EditComponent() {
                     <span>Total Comisiones: <strong className="text-amber-600">+${totalComisiones.toFixed(2)}</strong></span>
                     <span className="font-bold text-slate-800 text-sm">Costo + Comisión: ${costoTotal.toFixed(2)}</span>
                   </div>
+
+                  {planReconciliacion?.requiereReajuste && (
+                    <div className="mt-2 p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-1.5">
+                      <div className="flex items-center gap-1.5 font-bold text-amber-900">
+                        <RefreshCw className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                        <span>
+                          {planReconciliacion.desfasePrevioDetectado
+                            ? 'Desfase detectado con Finanzas — al guardar se sincronizarán las cuentas:'
+                            : 'Al guardar se reajustarán automáticamente los saldos y movimientos en Finanzas:'}
+                        </span>
+                      </div>
+                      {planReconciliacion.resumenAjustes.length > 0 && (
+                        <ul className="space-y-1 pl-5 list-disc">
+                          {planReconciliacion.resumenAjustes.map((adj) => {
+                            const esReintegro = adj.delta > 0;
+                            const prefijo = adj.moneda === 'BS' ? 'Bs ' : '$';
+                            return (
+                              <li key={adj.cuentaKey} className="font-medium">
+                                <span className="font-bold">{adj.label}:</span>{' '}
+                                <span className={esReintegro ? 'text-emerald-700 font-bold' : 'text-rose-700 font-bold'}>
+                                  {esReintegro ? '+' : '-'}{prefijo}{Math.abs(adj.delta).toFixed(2)}
+                                </span>{' '}
+                                <span className="text-amber-800">
+                                  ({esReintegro ? 'reintegro a caja' : 'débito de caja'})
+                                </span>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                      <p className="text-[11px] text-amber-700">
+                        Solo se actualiza el movimiento de compra del componente (los envíos y gastos extra no se alteran).
+                      </p>
+                    </div>
+                  )}
+
+                  {planReconciliacion?.sinMovimientoPrevio && (
+                    <div className="mt-2 p-3 rounded-lg bg-slate-100 border border-slate-200 text-xs text-slate-700 space-y-2">
+                      <p>
+                        No se encontró un movimiento previo de compra vinculado en Finanzas para este componente
+                        (puede ser un registro antiguo o haber sido borrado manualmente).
+                      </p>
+                      <label className="flex items-center gap-2 cursor-pointer select-none font-semibold text-slate-800">
+                        <input
+                          type="checkbox"
+                          checked={forzarCrearSinPrevio}
+                          onChange={(e) => setForzarCrearSinPrevio(e.target.checked)}
+                          className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
+                        />
+                        <span>Registrar este pago en Finanzas y debitar de la(s) cuenta(s) al guardar</span>
+                      </label>
+                    </div>
+                  )}
                 </div>
 
                 {/* Observaciones de la compra */}
