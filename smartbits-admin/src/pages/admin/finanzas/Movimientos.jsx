@@ -788,7 +788,7 @@ export default function Movimientos() {
   }).sort((a, b) => {
     const fA = a.fecha?.toDate ? a.fecha.toDate().getTime() : 0;
     const fB = b.fecha?.toDate ? b.fecha.toDate().getTime() : 0;
-    return fB - fA;
+    return (fB - fA) || String(b.id).localeCompare(String(a.id));
   });
 
   // --- RASTREO DE SALDO POR CUENTA (ESTADO DE CUENTA) ---
@@ -1599,10 +1599,18 @@ export default function Movimientos() {
                           </div>
                         )}
                         {item.tipo_mov === 'compra_inventario' && !item.es_ingreso && (
-                          <span className="text-indigo-600">-${Number(item.monto).toFixed(2)}</span>
+                          <span className="text-indigo-600">
+                            {item.moneda_original === 'BS' && item.monto_original != null
+                              ? `-Bs ${Number(item.monto_original).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${item.monto ? ` (≈$${Number(item.monto).toFixed(2)})` : ''}`
+                              : `-$${Number(item.monto).toFixed(2)}`}
+                          </span>
                         )}
                         {item.tipo_mov === 'compra_inventario' && item.es_ingreso && (
-                          <span className="text-emerald-600">+${Number(item.monto).toFixed(2)}</span>
+                          <span className="text-emerald-600">
+                            {item.moneda_original === 'BS' && item.monto_original != null
+                              ? `+Bs ${Number(item.monto_original).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${item.monto ? ` (≈$${Number(item.monto).toFixed(2)})` : ''}`
+                              : `+$${Number(item.monto).toFixed(2)}`}
+                          </span>
                         )}
                         {item.tipo_mov === 'gasto_op' && item.es_ingreso && (
                           <span className="text-emerald-600">+${Number(item.monto).toFixed(2)}</span>

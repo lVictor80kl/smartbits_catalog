@@ -21,7 +21,12 @@ export const normalizarLabel = (s) => (s || '')
   .replace(/\s+/g, ' ')
   .trim();
 
-export function resolverComisionCuenta(cuentaKey, cuentaLabel, comisionesCustom = {}, dinamicaData = {}) {
+export function resolverComisionCuenta(cuentaKey, cuentaLabel, comisionesCustom = {}, dinamicaData = {}, moneda = null) {
+  const monedaCuenta = moneda || dinamicaData?.moneda;
+  if (monedaCuenta === 'BS') {
+    return { comision_activa: false, comision_pct: 0 };
+  }
+
   const key = String(cuentaKey || '').toLowerCase();
 
   // 1. Configuración explícita en _comisiones_cuentas de Firestore
@@ -65,6 +70,7 @@ export function resolverComisionCuenta(cuentaKey, cuentaLabel, comisionesCustom 
 }
 
 export function obtenerComisionDeCuenta(cuentaObj, cuentaKey, cuentaLabel) {
+  if (cuentaObj?.moneda === 'BS') return 0;
   if (cuentaObj) {
     if (cuentaObj.comision_activa === false) return 0;
     if (cuentaObj.comision_activa === true && cuentaObj.comision_pct !== undefined) {
@@ -74,6 +80,6 @@ export function obtenerComisionDeCuenta(cuentaObj, cuentaKey, cuentaLabel) {
       return Number(cuentaObj.comision_pct) || 0;
     }
   }
-  const res = resolverComisionCuenta(cuentaKey || cuentaObj?.key, cuentaLabel || cuentaObj?.label);
+  const res = resolverComisionCuenta(cuentaKey || cuentaObj?.key, cuentaLabel || cuentaObj?.label, {}, cuentaObj || {}, cuentaObj?.moneda);
   return res.comision_activa ? res.comision_pct : 0;
 }

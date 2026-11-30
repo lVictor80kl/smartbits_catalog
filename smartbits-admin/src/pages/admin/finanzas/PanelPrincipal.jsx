@@ -161,7 +161,7 @@ export default function PanelPrincipal({ onNavigateTab }) {
   const comisionesCustom = caja._comisiones_cuentas || {};
   const cuentasFijasConNombres = CUENTAS_FIJAS.map(c => {
     const label = nombresCustom[c.key] || c.label;
-    const { comision_activa, comision_pct } = resolverComisionCuenta(c.key, label, comisionesCustom);
+    const { comision_activa, comision_pct } = resolverComisionCuenta(c.key, label, comisionesCustom, {}, c.moneda);
     return {
       ...c,
       label,
@@ -170,7 +170,7 @@ export default function PanelPrincipal({ onNavigateTab }) {
     };
   });
   const cuentasDinamicas = (caja._cuentas_dinamicas || []).map(c => {
-    const { comision_activa, comision_pct } = resolverComisionCuenta(c.key, c.label, comisionesCustom, c);
+    const { comision_activa, comision_pct } = resolverComisionCuenta(c.key, c.label, comisionesCustom, c, c.moneda);
     return {
       ...c,
       comision_activa,

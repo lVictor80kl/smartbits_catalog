@@ -55,7 +55,7 @@ export function useCuentasCaja() {
 
   const cuentasFijasConNombres = CUENTAS_FIJAS.map(c => {
     const label = nombresCustom[c.key] || c.label;
-    const { comision_activa, comision_pct } = resolverComisionCuenta(c.key, label, comisionesCustom);
+    const { comision_activa, comision_pct } = resolverComisionCuenta(c.key, label, comisionesCustom, {}, c.moneda);
     return {
       ...c,
       label,
@@ -65,7 +65,7 @@ export function useCuentasCaja() {
   });
 
   const cuentasDinamicasConComision = cuentasDinamicas.map(c => {
-    const { comision_activa, comision_pct } = resolverComisionCuenta(c.key, c.label, comisionesCustom, c);
+    const { comision_activa, comision_pct } = resolverComisionCuenta(c.key, c.label, comisionesCustom, c, c.moneda);
     return {
       ...c,
       comision_activa,
