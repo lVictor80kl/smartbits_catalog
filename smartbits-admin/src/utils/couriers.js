@@ -120,7 +120,7 @@ export function getTrackingUrlVzla(courierId, trackingNum) {
       // URL directa de IQpack - no requiere login, muestra estado inmediatamente
       return `https://iqpack.libertyexpress.com/Tracking?nGuia=${encodeURIComponent(num)}`;
     case 'zoom':
-      return `https://www.zoom.red/rastreo/`;
+      return `https://casilleros.zoom.red/tracking-de-envios-personas/?nro-guia=${encodeURIComponent(num)}&tipo-consulta=1`;
     case 'tealca':
       return `https://www.tealca.com/rastreo/?guia=${encodeURIComponent(num)}`;
     case 'mrw':
@@ -257,9 +257,13 @@ export function esEstadoDisponibleRetiro(estadoOrText) {
   return (
     str === 'DISPONIBLE_AGENCIA' ||
     str.includes('DISPONIBLE PARA SU RETIRO') ||
+    str.includes('DISPONIBLE PARA EL RETIRO') ||
     str.includes('DISPONIBLE PARA RETIRO') ||
     str.includes('DISPONIBLE EN AGENCIA') ||
     str.includes('DISPONIBLE EN SUCURSAL') ||
+    str.includes('DISPONIBLE EN TAQUILLA') ||
+    str.includes('RECIBIDO EN LA TAQUILLA DESTINO') ||
+    str.includes('RECIBIDO EN TAQUILLA DESTINO') ||
     str.includes('LISTO PARA RETIRO')
   );
 }
@@ -310,17 +314,22 @@ export function normalizarEstadoTracking(rawStatus, courierId = '') {
     str.includes('LISTO PARA SER EMBARCADO') ||
     str.includes('EMBARCADO') ||
     str.includes('EMPACADO') ||
+    str.includes('CIERRE DE VALIJA') ||
+    str.includes('TRANSITO PROGRAMADO') ||
+    str.includes('TRANSITO INTERNACIONAL') ||
+    str.includes('TRANSITO A VENEZUELA') ||
+    str.includes('EN TRANSITO A SU DESTINO') ||
+    str.includes('DESPACHADO AL LUGAR DE ENTREGA') ||
+    str.includes('PROCESADO EN LA SUCURSAL DE DESTINO') ||
     str.includes('DESPACHADO A VENEZUELA') ||
     str.includes('DESPACHADO') ||
     str.includes('EN VUELO') ||
-    str.includes('EN BARCO') ||
-    str.includes('TRANSITO INTERNACIONAL') ||
-    str.includes('TRANSITO A VENEZUELA')
+    str.includes('EN BARCO')
   ) {
     return ESTADOS_NORMALIZADOS.transito_vzla;
   }
 
-  // 6. Recibido en Almacén Casillero Miami (Liberty / Otros)
+  // 6. Recibido en Almacén Casillero Miami (Liberty / Zoom / Otros)
   if (
     str.includes('RECIBIDO EN CENTRO DE DISTRIBUCION') ||
     str.includes('CENTRO DE DISTRIBUCION') ||
@@ -329,7 +338,12 @@ export function normalizarEstadoTracking(rawStatus, courierId = '') {
     str.includes('RECIBIDO EN MIAMI') ||
     str.includes('ALMACEN MIAMI') ||
     str.includes('PROCESADO MIAMI') ||
-    str.includes('PROCESADO EN ALMACEN')
+    str.includes('PROCESADO EN ALMACEN') ||
+    str.includes('INGRESO AL ALMACEN DE ZOOM') ||
+    str.includes('INGRESO AL ALMACEN') ||
+    str.includes('ENVIO PROCESADO EN ORIGEN') ||
+    str.includes('EN ESPERA DE PAGO POR PARTE DEL CLIENTE') ||
+    str.includes('PAGO COMPLETO VALIDADO')
   ) {
     return ESTADOS_NORMALIZADOS.en_miami;
   }
@@ -423,6 +437,7 @@ export function esEstadoEntregado(estadoOrText) {
     str === 'ENTREGADO' ||
     str.includes('ENTREGADO AL CLIENTE') ||
     str.includes('ENTREGADO AL DESTINATARIO') ||
+    str.includes('ENTREGADO AL DESTINO') ||
     str.includes('ENTREGADO EN AGENCIA') ||
     str.includes('ENTREGADO EN SUCURSAL') ||
     str.includes('ENTREGADO EN TALLER')
@@ -446,6 +461,11 @@ export function esEstadoRecibidoMiami(estadoOrText) {
     str.includes('ALMACEN MIAMI') ||
     str.includes('PROCESADO MIAMI') ||
     str.includes('PROCESADO EN ALMACEN') ||
+    str.includes('INGRESO AL ALMACEN DE ZOOM') ||
+    str.includes('INGRESO AL ALMACEN') ||
+    str.includes('ENVIO PROCESADO EN ORIGEN') ||
+    str.includes('EN ESPERA DE PAGO POR PARTE DEL CLIENTE') ||
+    str.includes('PAGO COMPLETO VALIDADO') ||
     esEstadoEntregado(str)
   );
 }
@@ -464,6 +484,9 @@ export function esEstadoTransitoVzla(estadoOrText) {
     str.includes('TRANSPORTADO') ||
     str.includes('EMBARCADO') ||
     str.includes('EMPACADO') ||
+    str.includes('CIERRE DE VALIJA') ||
+    str.includes('TRANSITO PROGRAMADO') ||
+    str.includes('PROCESADO EN LA SUCURSAL DE DESTINO') ||
     str.includes('AUDITORIA') ||
     str.includes('TRANSFERIDO') ||
     str.includes('TRASLADO') ||

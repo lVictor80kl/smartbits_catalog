@@ -33,7 +33,7 @@ export default function ComprasEbay() {
   const [trackings, setTrackings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
-  const [filterEstado, setFilterEstado] = useState('prioridad'); // 'prioridad' | 'todos' | 'pendientes' | 'sin_prealerta' | 'en_usa' | 'en_vzla' | 'en_taller' | 'disponibles' | 'coming_soon' | 'descartados'
+  const [filterEstado, setFilterEstado] = useState('prioridad'); // 'prioridad' | 'todos' | 'pendientes' | 'sin_tracking_usa' | 'sin_prealerta' | 'en_usa' | 'en_vzla' | 'en_taller' | 'disponibles' | 'coming_soon' | 'descartados'
 
   // Modales
   const [showHelpModal, setShowHelpModal] = useState(false);
@@ -431,6 +431,17 @@ export default function ComprasEbay() {
     !evalStatus.isDisponible
   );
 
+  // Regla única para "Sin Tracking USA" (equipos activos que aún no tienen guía de envío en USA)
+  const esSinTrackingUsa = (evalStatus) => Boolean(
+    !evalStatus.hasTrackingUsa &&
+    !evalStatus.hasTrackingVzla &&
+    !evalStatus.isRecibidoLiberty &&
+    !evalStatus.isEnVzla &&
+    !evalStatus.isEnTaller &&
+    !evalStatus.isVendido &&
+    !evalStatus.isDisponible
+  );
+
   // Prioridad operativa para clasificación:
   // 1: Sin agregar a inventario
   // 2: Sin prealertar (tiene tracking USA pero no prealertado)
@@ -461,6 +472,7 @@ export default function ComprasEbay() {
     let enVzlaCount = 0;
     let yaEnTallerCount = 0;
     let sinInventarioCount = 0;
+    let sinTrackingUsaCount = 0;
     let sinPrealertaCount = 0;
 
     compras.forEach(item => {
@@ -470,6 +482,7 @@ export default function ComprasEbay() {
       const evalStatus = evaluarEstadoLogisticoItem(item, invObj, trk);
 
       if (!evalStatus.hasInv) sinInventarioCount++;
+      if (esSinTrackingUsa(evalStatus)) sinTrackingUsaCount++;
       if (esSinPrealerta(evalStatus)) sinPrealertaCount++;
 
       // En taller solo cuenta equipos en preparación (si ya están disponibles o vendidos, ya salieron del taller)
@@ -492,6 +505,7 @@ export default function ComprasEbay() {
       disponibles: disponiblesCount,
       comingSoon: comingSoonCount,
       sinInventario: sinInventarioCount,
+      sinTrackingUsa: sinTrackingUsaCount,
       sinPrealerta: sinPrealertaCount,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -517,6 +531,8 @@ export default function ComprasEbay() {
 
         if (filterEstado === 'pendientes' || filterEstado === 'sin_inventario') {
           if (evalStatus.hasInv) return false;
+        } else if (filterEstado === 'sin_tracking_usa') {
+          if (!esSinTrackingUsa(evalStatus)) return false;
         } else if (filterEstado === 'sin_prealerta') {
           if (!esSinPrealerta(evalStatus)) return false;
         } else if (filterEstado === 'en_usa') {
@@ -693,7 +709,7 @@ export default function ComprasEbay() {
         setSyncCourierNotification(msg);
         setTimeout(() => setSyncCourierNotification(''), 10000);
       } else if (res.errores && res.errores.length > 0 && !isSilent) {
-        setSyncCourierNotification(`⚠️ No se pudo conectar con Liberty Express: ${res.errores[0].error}`);
+        setSyncCourierNotification(`⚠️ No se pudo conectar con los couriers (Liberty / Zoom): ${res.errores[0].error}`);
         setTimeout(() => setSyncCourierNotification(''), 9000);
       } else if (!isSilent) {
         setSyncCourierNotification(`✓ Rastreo completado: Todos los paquetes (${res.totalProcesados}) están al día.`);
@@ -1935,7 +1951,21 @@ export default function ComprasEbay() {
             <span className="text-[11px] font-mono opacity-80">({metrics.sinInventario})</span>
           </button>
 
-          {/* 3. Sin Prealerta */}
+          {/* 3. Sin Tracking USA */}
+          <button
+            onClick={() => setFilterEstado('sin_tracking_usa')}
+            className={`px-2.5 py-1.5 text-xs font-medium rounded-lg transition-all flex items-center gap-1.5 ${
+              filterEstado === 'sin_tracking_usa'
+                ? 'bg-blue-600 text-white font-semibold shadow-2xs'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <span className={`w-1.5 h-1.5 rounded-full ${filterEstado === 'sin_tracking_usa' ? 'bg-white' : 'bg-blue-500'}`}></span>
+            <span>Sin Tracking USA</span>
+            <span className="text-[11px] font-mono opacity-80">({metrics.sinTrackingUsa})</span>
+          </button>
+
+          {/* 4. Sin Prealerta */}
           <button
             onClick={() => setFilterEstado('sin_prealerta')}
             className={`px-2.5 py-1.5 text-xs font-medium rounded-lg transition-all flex items-center gap-1.5 ${

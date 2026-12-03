@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Smartbits - Sincronizador de Compras eBay",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwo8eWjiNwcEpTEaH9hpPKbLvZMRZGQsELIKZpgaNGMJP0zmojEVxa0c4DwNhJI0PaOmfcolfEGV660FN/SSfbppckIVZDuRtRjqrFKmuoiHvddlnwRTwbwMALzkl/UmPCQTtj8LCsrXr9fckU8uP1E0VMtGHp4V2Ycm1KAcrTj5n3HcWuv0BWv1m5+3/m0/MuEYaKulSQ40c+uGGCiIHJTaLzjRSoqeFnWyPMGLN1J0F6rcRZDCnnioPnOIr2wvgW1GcVD0/NWEjacC0d2RanNaK5KDU2NULV/sPgh8pKt5We2enLVfUBzuPTi9FJqrL1xmVTP2apoADaKCrHvU+bQIDAQAB",
   "description": "Sincroniza tus compras de eBay en tiempo real con el panel administrativo de Smartbits y rastreo en vivo de couriers.",
   "permissions": [
@@ -16,6 +16,7 @@
     "https://securetoken.googleapis.com/*",
     "https://firestore.googleapis.com/*",
     "https://*.libertyexpress.com/*",
+    "https://*.zoom.red/*",
     "*://*.ups.com/*"
   ],
   "background": {

@@ -34,6 +34,18 @@ chrome.runtime.onMessageExternal.addListener((request, sender, sendResponse) => 
       .catch(err => sendResponse({ success: false, error: err.message }));
     return true;
   }
+  if (request && request.action === 'query_zoom') {
+    consultarZoomDirecto(request.guide)
+      .then(res => sendResponse({ success: true, ...res }))
+      .catch(err => sendResponse({ success: false, error: err.message }));
+    return true;
+  }
+  if (request && request.action === 'fetch_zoom_prealerts') {
+    obtenerPrealertasZoom()
+      .then(res => sendResponse(res))
+      .catch(err => sendResponse({ success: false, error: err.message, prealerts: [] }));
+    return true;
+  }
 });
 
 // También escuchar mensajes internos del popup o content scripts
@@ -48,6 +60,18 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     consultarLibertyDirecto(request.guide)
       .then(res => sendResponse({ success: true, ...res }))
       .catch(err => sendResponse({ success: false, error: err.message }));
+    return true;
+  }
+  if (request && request.action === 'query_zoom') {
+    consultarZoomDirecto(request.guide)
+      .then(res => sendResponse({ success: true, ...res }))
+      .catch(err => sendResponse({ success: false, error: err.message }));
+    return true;
+  }
+  if (request && request.action === 'fetch_zoom_prealerts') {
+    obtenerPrealertasZoom()
+      .then(res => sendResponse(res))
+      .catch(err => sendResponse({ success: false, error: err.message, prealerts: [] }));
     return true;
   }
   if (request && request.action === 'sync_ups_status') {
@@ -258,6 +282,168 @@ async function consultarLibertyDirecto(guide) {
     success: postResp.status >= 200 && postResp.status < 400,
     html: finalHtml,
     guide: cleanGuide
+  };
+}
+
+/**
+ * Consulta pública directa a Casilleros Zoom desde la extensión sin bloqueos de CORS
+ */
+async function consultarZoomDirecto(guide) {
+  const cleanGuide = String(guide || '').trim().replace(/\s+/g, '').toUpperCase();
+  if (!cleanGuide) throw new Error('Guía o tracking vacío');
+
+  const targetUrl = `https://casilleros.zoom.red/tracking-de-envios-personas/?nro-guia=${encodeURIComponent(cleanGuide)}&tipo-consulta=1`;
+  const resp = await fetch(targetUrl, {
+    method: 'GET',
+    headers: {
+      'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      'Accept-Language': 'es-VE,es;q=0.9,en;q=0.8'
+    }
+  });
+
+  const html = await resp.text();
+  return {
+    success: resp.status >= 200 && resp.status < 400,
+    html,
+    guide: cleanGuide
+  };
+}
+
+/**
+ * Parsea las tarjetas HTML (.respontable) devueltas por POST /portal/postSearchPreAlertar
+ * en el portal de Casilleros Zoom (compatible con MV3 Service Worker sin DOMParser).
+ */
+function parseZoomPrealertsHtml(html) {
+  if (!html || typeof html !== 'string') return [];
+
+  const stripHtml = (s) => String(s || '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&iacute;/gi, 'í')
+    .replace(/&aacute;/gi, 'á')
+    .replace(/&eacute;/gi, 'é')
+    .replace(/&oacute;/gi, 'ó')
+    .replace(/&uacute;/gi, 'ú')
+    .replace(/&ntilde;/gi, 'ñ')
+    .replace(/&#39;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  // Dividir por cada tarjeta principal: <div class="col-md-12 col-sm-12 respontable div-principal..."
+  const chunks = html.split(/<div[^>]*class=["'][^"']*respontable\s+div-principal[^"']*["'][^>]*>/i);
+  const prealerts = [];
+
+  for (let i = 1; i < chunks.length; i++) {
+    const block = chunks[i];
+    // Extraer tracking del header: NRO. DE TRACKING / REFERENCIA seguido de <span class="font-weight-bold"...>
+    let tracking = '';
+    const headerMatch = block.match(/NRO\.\s*DE\s*TRACKING\s*\/\s*REFERENCIA[\s\S]*?<span[^>]*font-weight-bold[^>]*>([\s\S]*?)<\/span>/i) ||
+                        block.match(/<span[^>]*class=["'][^"']*font-weight-bold[^"']*["'][^>]*>([\s\S]*?)<\/span>/i);
+    if (headerMatch && headerMatch[1]) {
+      tracking = stripHtml(headerMatch[1]).replace(/\s+/g, '').toUpperCase();
+    }
+    if (!tracking) continue;
+
+    // Extraer pares clave: valor de todos los <li> dentro de las listas de la tarjeta
+    const liMatches = [...block.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)];
+    const fields = {};
+    for (const m of liMatches) {
+      const txt = stripHtml(m[1]);
+      const colonIdx = txt.indexOf(':');
+      if (colonIdx > 0) {
+        const key = txt.slice(0, colonIdx)
+          .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+          .toUpperCase().trim();
+        const val = txt.slice(colonIdx + 1).trim();
+        if (key && val) fields[key] = val;
+      }
+    }
+
+    const guiaRaw = fields['GUIA ZOOM'] || fields['GUIA CONSOLIDADA'] || '';
+    const guiaZoom = (guiaRaw && !/no\s+disponible/i.test(guiaRaw)) ? guiaRaw.replace(/\s+/g, '').toUpperCase() : null;
+    const procesadoRaw = fields['PROCESADO'] || '';
+    const procesado = /^s[ií]$/i.test(procesadoRaw);
+    const consolidado = /^s[ií]$/i.test(fields['CONSOLIDADO'] || '');
+
+    prealerts.push({
+      tracking,
+      guiaZoom,
+      nroConsolidacion: fields['NRO. CONSOLIDACION'] || null,
+      procesado,
+      ultimoEstado: fields['ULTIMO ESTATUS'] || null,
+      fecha: fields['FECHA'] || null,
+      consolidado,
+      pesoKg: fields['PESO FISICO (KG)'] || null
+    });
+  }
+
+  return prealerts;
+}
+
+/**
+ * Lee las prealertas activas del portal de Casilleros Zoom usando la sesión iniciada en el navegador:
+ * 1. GET /portal/getSearchPreAlertar -> obtiene token CSRF de Laravel y valida sesión activa
+ * 2. POST /portal/postSearchPreAlertar -> retorna todas las prealertas activas en HTML SSR
+ */
+async function obtenerPrealertasZoom() {
+  const getResp = await fetch('https://casilleros.zoom.red/portal/getSearchPreAlertar', {
+    method: 'GET',
+    credentials: 'include',
+    headers: {
+      'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
+    }
+  });
+
+  if (!getResp.ok) {
+    return { success: false, reason: `http_${getResp.status}`, prealerts: [] };
+  }
+
+  const getHtml = await getResp.text();
+  const csrfMatch =
+    getHtml.match(/<meta\s+name=["']csrf-token["']\s+content=["']([^"']+)["']/i) ||
+    getHtml.match(/name=["']_token["'][^>]*value=["']([^"']+)["']/i) ||
+    getHtml.match(/value=["']([^"']+)["'][^>]*name=["']_token["']/i);
+
+  if (!csrfMatch || !getHtml.includes('PrealertarSearchForm')) {
+    return { success: false, reason: 'zoom_session_inactive', prealerts: [] };
+  }
+
+  const token = csrfMatch[1];
+  const formBody = new URLSearchParams({
+    _token: token,
+    opcAnulada: '1',
+    anulada: '0',
+    sistema: ''
+  });
+
+  const postResp = await fetch('https://casilleros.zoom.red/portal/postSearchPreAlertar', {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      'Referer': 'https://casilleros.zoom.red/portal/getSearchPreAlertar',
+      'Origin': 'https://casilleros.zoom.red'
+    },
+    body: formBody.toString()
+  });
+
+  if (!postResp.ok) {
+    return { success: false, reason: `post_http_${postResp.status}`, prealerts: [] };
+  }
+
+  const postHtml = await postResp.text();
+  if (postHtml.includes('METODO NO PERMITIDO')) {
+    return { success: false, reason: 'method_not_allowed', prealerts: [] };
+  }
+
+  const prealerts = parseZoomPrealertsHtml(postHtml);
+  return {
+    success: true,
+    count: prealerts.length,
+    prealerts
   };
 }
 

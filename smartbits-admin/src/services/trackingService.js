@@ -1,14 +1,100 @@
 // src/services/trackingService.js
-// Servicio automatizado de rastreo de envíos y detección de guías VZLA (Liberty Express / Couriers USA)
+// Servicio automatizado de rastreo de envíos y detección de guías VZLA (Liberty Express / Casilleros Zoom / Couriers USA)
 
 import { doc, updateDoc, serverTimestamp, writeBatch, collection, addDoc } from 'firebase/firestore';
 import {
   esEstadoEntregado,
   esEstadoEntregadoIntermedio,
   esEstadoDisponibleRetiro,
-  esEstadoTransitoVzla
+  esEstadoTransitoVzla,
+  esEstadoRecibidoMiami
 } from '../utils/couriers';
 import { tieneEnvioPagado } from '../utils/costos';
+
+// ID determinístico de la extensión Chrome Smartbits (derivado de "key" en manifest.json)
+export const SMARTBITS_EXTENSION_ID = 'lcmnomjoiakihkmbhkojdpphahaaopbf';
+
+/**
+ * Envía un mensaje a la extensión de Chrome de Smartbits con timeout seguro.
+ */
+function sendExtensionMessage(payload, timeoutMs = 8000) {
+  if (typeof window === 'undefined' || !window.chrome || !chrome.runtime || !chrome.runtime.sendMessage) {
+    return Promise.resolve(null);
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve(null);
+      }
+    }, timeoutMs);
+
+    try {
+      chrome.runtime.sendMessage(SMARTBITS_EXTENSION_ID, payload, (res) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (chrome.runtime.lastError || !res) {
+          resolve(null);
+        } else {
+          resolve(res);
+        }
+      });
+    } catch (_) {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        resolve(null);
+      }
+    }
+  });
+}
+
+export function isGuiaLibertyFormat(val) {
+  if (!val || typeof val !== 'string') return false;
+  const clean = val.trim().toUpperCase();
+  return /^(?:WR(?:01|02|TMP|[A-Z0-9]{2,4})|LIB|VE)[0-9A-Z_-]+$/i.test(clean);
+}
+
+export function isGuiaZoomFormat(val) {
+  if (!val || typeof val !== 'string') return false;
+  const clean = val.trim().replace(/\s+/g, '');
+  return /^[0-9]{8,12}$/.test(clean);
+}
+
+function decodeHtmlEntitiesGlobal(str) {
+  if (!str) return '';
+  return String(str)
+    .replace(/&#xED;/gi, 'í')
+    .replace(/&#xE1;/gi, 'á')
+    .replace(/&#xE9;/gi, 'é')
+    .replace(/&#xF3;/gi, 'ó')
+    .replace(/&#xFA;/gi, 'ú')
+    .replace(/&#xF1;/gi, 'ñ')
+    .replace(/&#xC1;/gi, 'Á')
+    .replace(/&#xC9;/gi, 'É')
+    .replace(/&#xCD;/gi, 'Í')
+    .replace(/&#xD3;/gi, 'Ó')
+    .replace(/&#xDA;/gi, 'Ú')
+    .replace(/&#xD1;/gi, 'Ñ')
+    .replace(/&iacute;/gi, 'í')
+    .replace(/&aacute;/gi, 'á')
+    .replace(/&eacute;/gi, 'é')
+    .replace(/&oacute;/gi, 'ó')
+    .replace(/&uacute;/gi, 'ú')
+    .replace(/&ntilde;/gi, 'ñ')
+    .replace(/&Iacute;/g, 'Í')
+    .replace(/&Aacute;/g, 'Á')
+    .replace(/&Eacute;/g, 'É')
+    .replace(/&Oacute;/g, 'Ó')
+    .replace(/&Uacute;/g, 'Ú')
+    .replace(/&Ntilde;/g, 'Ñ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/&nbsp;/gi, ' ');
+}
 
 /**
  * Normaliza un número de tracking eliminando espacios y guiones.
@@ -303,6 +389,7 @@ export async function consultarLibertyTracking(trackingNumber) {
         const parsed = parseLibertyHtml(data.html, clean);
         return {
           success: true,
+          courier: 'liberty',
           ...parsed,
           source: 'api-proxy'
         };
@@ -313,28 +400,18 @@ export async function consultarLibertyTracking(trackingNumber) {
   }
 
   // 2. Puente con la extensión de Chrome de Smartbits (sin restricciones CORS en navegador)
-  if (typeof window !== 'undefined' && window.chrome && chrome.runtime && chrome.runtime.sendMessage) {
-    try {
-      const extResp = await new Promise((resolve) => {
-        chrome.runtime.sendMessage({ action: 'query_liberty', guide: clean }, (res) => {
-          if (chrome.runtime.lastError || !res) {
-            resolve(null);
-          } else {
-            resolve(res);
-          }
-        });
-      });
-
-      if (extResp && extResp.html) {
-        const parsed = parseLibertyHtml(extResp.html, clean);
-        return {
-          success: true,
-          ...parsed,
-          source: 'chrome-extension'
-        };
-      }
-    } catch (_) {}
-  }
+  try {
+    const extResp = await sendExtensionMessage({ action: 'query_liberty', guide: clean });
+    if (extResp && extResp.html) {
+      const parsed = parseLibertyHtml(extResp.html, clean);
+      return {
+        success: true,
+        courier: 'liberty',
+        ...parsed,
+        source: 'chrome-extension'
+      };
+    }
+  } catch (_) {}
 
   // 3. Fallback de 2 pasos con manejo de cookies y token
   const endpoints = [
@@ -389,6 +466,7 @@ export async function consultarLibertyTracking(trackingNumber) {
 
       return {
         success: true,
+        courier: 'liberty',
         ...parsed,
         source: ep.isProxy ? 'proxy' : 'direct'
       };
@@ -400,8 +478,421 @@ export async function consultarLibertyTracking(trackingNumber) {
 
   return {
     success: false,
+    courier: 'liberty',
     error: lastError ? lastError.message : 'No se pudo conectar con Liberty Express'
   };
+}
+
+/**
+ * Parsea el HTML público devuelto por Casilleros Zoom
+ * (https://casilleros.zoom.red/tracking-de-envios-personas/?nro-guia=...&tipo-consulta=1).
+ * Compatible tanto con DOMParser en navegador como con regex de respaldo (Node/SSR).
+ */
+export function parseZoomHtml(html, trackingBuscado = '') {
+  const emptyResult = {
+    found: false,
+    courier: 'zoom',
+    trackingBuscado,
+    trackingVzla: null,
+    referencia: null,
+    ultimoEstado: null,
+    fechaEstado: null,
+    sucursal: null,
+    historial: [],
+    isDelivered: false,
+    isDisponible: false,
+    isTransitoVzla: false,
+    isPrealertOnly: false,
+    isInMiami: false,
+    hasMovements: false
+  };
+
+  if (!html || typeof html !== 'string') {
+    return emptyResult;
+  }
+
+  const quitarTildesUpper = (txt) =>
+    String(txt || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+
+  const htmlUpper = quitarTildesUpper(html);
+  const isNotFound = (
+    htmlUpper.includes('NO SE HA ENCONTRADO EL TRACKING ASOCIADO') ||
+    htmlUpper.includes('LOS PARAMETROS INGRESADOS NO SON CORRECTOS') ||
+    (!html.includes('zappi-trk-resumen') && !html.includes('zappi-trk-estados-tabla'))
+  );
+
+  if (isNotFound) {
+    return emptyResult;
+  }
+
+  let docParsed = null;
+  if (typeof window !== 'undefined' && window.DOMParser) {
+    try {
+      const parser = new window.DOMParser();
+      docParsed = parser.parseFromString(html, 'text/html');
+    } catch (_) {}
+  }
+
+  let trackingVzla = null;
+  let referencia = null;
+  let destino = null;
+  const historial = [];
+  let fechaEstado = null;
+  let sucursal = null;
+
+  if (docParsed) {
+    // 1. Resumen del envío (<table class="zappi-trk-resumen">)
+    const resumenRows = docParsed.querySelectorAll('.zappi-trk-resumen tr');
+    resumenRows.forEach((tr) => {
+      const titulo = quitarTildesUpper(tr.querySelector('td.titulo')?.textContent || '').trim();
+      const valor = decodeHtmlEntitiesGlobal(tr.querySelector('td.valor')?.textContent || '').trim();
+      if (!titulo || !valor) return;
+      if (titulo.includes('N° DE GUIA') || titulo.includes('NO DE GUIA') || titulo.includes('N DE GUIA') || titulo.includes('GUIA')) {
+        if (!trackingVzla && /^[0-9A-Z-]+$/i.test(valor)) {
+          trackingVzla = valor.toUpperCase();
+        }
+      } else if (titulo.includes('REFERENCIA')) {
+        referencia = valor.toUpperCase();
+      } else if (titulo.includes('DESTINO')) {
+        destino = valor;
+      }
+    });
+
+    // 2. Tabla de Detalle (<div class="zappi-trk-estados-tabla"><table>)
+    const detailRows = docParsed.querySelectorAll('.zappi-trk-estados-tabla table tr');
+    detailRows.forEach((tr) => {
+      const estadoEl = tr.querySelector('td.estado');
+      if (!estadoEl) return;
+      const fecha = (tr.querySelector('td.fecha-hora')?.textContent || '').trim();
+      const hora = (tr.querySelector('td.hora')?.textContent || '').trim();
+      const titulo = decodeHtmlEntitiesGlobal(estadoEl.textContent || '').replace(/\s+/g, ' ').trim();
+      const ciudad = decodeHtmlEntitiesGlobal(tr.querySelector('td.ciudad')?.textContent || '').trim();
+      const oficina = decodeHtmlEntitiesGlobal(tr.querySelector('td.oficina')?.textContent || '').trim();
+      const fechaCompleta = [fecha, hora].filter(Boolean).join(' ').trim();
+      const detalle = [ciudad, oficina].filter(Boolean).join(' - ').trim();
+
+      if (titulo) {
+        historial.push({ fecha: fechaCompleta, titulo, detalle, ciudad, oficina });
+        if (!fechaEstado && fechaCompleta) fechaEstado = fechaCompleta;
+        if (!sucursal && (oficina || ciudad)) sucursal = oficina || ciudad;
+      }
+    });
+
+    // Fallback al listado resumen (.zappi-trk-estados) si la tabla de detalle vino vacía
+    if (historial.length === 0) {
+      const summaryItems = docParsed.querySelectorAll('.zappi-trk-estados li');
+      summaryItems.forEach((li) => {
+        const estadoTxt = decodeHtmlEntitiesGlobal(li.querySelector('label.estado')?.textContent || '').trim();
+        const oficinaTxt = decodeHtmlEntitiesGlobal(li.querySelector('label.oficina')?.textContent || '').trim();
+        const fechaTxt = (li.querySelector('span.fecha-hora')?.textContent || '').replace(/\s+/g, ' ').trim();
+        if (estadoTxt) {
+          historial.push({ fecha: fechaTxt, titulo: estadoTxt, detalle: oficinaTxt });
+          if (!fechaEstado && fechaTxt) fechaEstado = fechaTxt;
+          if (!sucursal && oficinaTxt) sucursal = oficinaTxt;
+        }
+      });
+    }
+  } else {
+    // Regex fallbacks (Node / entornos sin DOMParser)
+    const guiaMatch = html.match(/N[°º]?\s*DE\s*GU[ÍI]A:\s*<\/td>\s*<td[^>]*>\s*([^<\s]+)/i);
+    if (guiaMatch && guiaMatch[1]) {
+      trackingVzla = decodeHtmlEntitiesGlobal(guiaMatch[1]).trim().toUpperCase();
+    }
+
+    const refMatch = html.match(/N[°º]?\s*DE\s*REFERENCIA:\s*<\/td>\s*<td[^>]*>\s*([^<\s]+)/i);
+    if (refMatch && refMatch[1]) {
+      referencia = decodeHtmlEntitiesGlobal(refMatch[1]).trim().toUpperCase();
+    }
+
+    const destMatch = html.match(/DESTINO:\s*<\/td>\s*<td[^>]*>\s*([^<]+)/i);
+    if (destMatch && destMatch[1]) {
+      destino = decodeHtmlEntitiesGlobal(destMatch[1]).trim();
+    }
+
+    const tablaSectionMatch = html.match(/<div[^>]*class=["'][^"']*zappi-trk-estados-tabla[^"']*["'][^>]*>[\s\S]*?<\/table>/i);
+    const tablaHtml = tablaSectionMatch ? tablaSectionMatch[0] : html;
+    const rowRegex = /<tr[^>]*>[\s\S]*?<td[^>]*class=["'][^"']*fecha-hora[^"']*["'][^>]*>([\s\S]*?)<\/td>[\s\S]*?<td[^>]*class=["'][^"']*hora[^"']*["'][^>]*>([\s\S]*?)<\/td>[\s\S]*?<td[^>]*class=["'][^"']*estado[^"']*["'][^>]*>([\s\S]*?)<\/td>[\s\S]*?<td[^>]*class=["'][^"']*ciudad[^"']*["'][^>]*>([\s\S]*?)<\/td>[\s\S]*?<td[^>]*class=["'][^"']*oficina[^"']*["'][^>]*>([\s\S]*?)<\/td>[\s\S]*?<\/tr>/gi;
+    let m;
+    while ((m = rowRegex.exec(tablaHtml)) !== null) {
+      const stripTags = (s) => decodeHtmlEntitiesGlobal(String(s || '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+      const fecha = stripTags(m[1]);
+      const hora = stripTags(m[2]);
+      const titulo = stripTags(m[3]);
+      const ciudad = stripTags(m[4]);
+      const oficina = stripTags(m[5]);
+      const fechaCompleta = [fecha, hora].filter(Boolean).join(' ').trim();
+      const detalle = [ciudad, oficina].filter(Boolean).join(' - ').trim();
+      if (titulo) {
+        historial.push({ fecha: fechaCompleta, titulo, detalle, ciudad, oficina });
+        if (!fechaEstado && fechaCompleta) fechaEstado = fechaCompleta;
+        if (!sucursal && (oficina || ciudad)) sucursal = oficina || ciudad;
+      }
+    }
+  }
+
+  const ultimoEstado = historial[0]?.titulo || null;
+  if (!sucursal && destino) sucursal = destino;
+
+  const estadoActualTexto = ultimoEstado || '';
+  const estadoActualUpper = quitarTildesUpper(estadoActualTexto);
+  const fullTextUpper = quitarTildesUpper(`${ultimoEstado || ''} ${historial.map(h => `${h.titulo} ${h.detalle}`).join(' ')}`);
+
+  const hasMovements = historial.length > 0;
+  const isDelivered = esEstadoEntregado(estadoActualTexto);
+  const isDisponible = !isDelivered && (
+    esEstadoDisponibleRetiro(estadoActualTexto) ||
+    estadoActualUpper.includes('DISPONIBLE') ||
+    estadoActualUpper.includes('TAQUILLA DESTINO')
+  );
+  const isTransitoVzla = !isDelivered && !isDisponible && (
+    esEstadoTransitoVzla(estadoActualTexto) ||
+    estadoActualUpper.includes('CIERRE DE VALIJA') ||
+    estadoActualUpper.includes('TRANSITO PROGRAMADO') ||
+    estadoActualUpper.includes('EN CAMINO') ||
+    estadoActualUpper.includes('EN CIUDAD DESTINO')
+  );
+  const isInMiami = (
+    isDelivered ||
+    isDisponible ||
+    isTransitoVzla ||
+    esEstadoRecibidoMiami(estadoActualTexto) ||
+    esEstadoRecibidoMiami(fullTextUpper) ||
+    fullTextUpper.includes('INGRESO AL ALMACEN DE ZOOM') ||
+    fullTextUpper.includes('ENVIO PROCESADO EN ORIGEN') ||
+    fullTextUpper.includes('EN ESPERA DE PAGO') ||
+    fullTextUpper.includes('MIAMI')
+  );
+
+  const found = Boolean(trackingVzla || hasMovements);
+
+  return {
+    found,
+    courier: 'zoom',
+    trackingBuscado,
+    trackingVzla: trackingVzla || (isGuiaZoomFormat(trackingBuscado) ? trackingBuscado.trim() : null),
+    referencia,
+    ultimoEstado: ultimoEstado || (found ? 'Registrado en Casilleros Zoom' : 'Sin movimientos'),
+    fechaEstado: fechaEstado || (historial[0]?.fecha || null),
+    sucursal,
+    historial,
+    isDelivered,
+    isDisponible,
+    isTransitoVzla,
+    isPrealertOnly: false,
+    isInMiami,
+    hasMovements
+  };
+}
+
+/**
+ * Consulta Casilleros Zoom utilizando el Tracking USA o el N° de Guía Zoom.
+ * Orden: proxy /api/zoom/query (Vercel/Vite) -> extensión Chrome -> fetch directo.
+ */
+export async function consultarZoomTracking(trackingNumber) {
+  const clean = cleanTrackingNumber(trackingNumber);
+  if (!clean) {
+    return { success: false, courier: 'zoom', error: 'Número de guía o tracking vacío' };
+  }
+
+  // 1. Proxy unificado (/api/zoom/query?guide=...) en Vercel Serverless o Vite dev server
+  try {
+    const proxyUrl = `/api/zoom/query?guide=${encodeURIComponent(clean)}`;
+    const resp = await fetch(proxyUrl, {
+      method: 'GET',
+      headers: { 'Accept': 'application/json' }
+    });
+    if (resp.ok) {
+      const data = await resp.json();
+      if (data && data.html) {
+        const parsed = parseZoomHtml(data.html, clean);
+        return {
+          success: true,
+          ...parsed,
+          source: 'api-proxy'
+        };
+      }
+    }
+  } catch (_) {}
+
+  // 2. Puente con la extensión de Chrome de Smartbits (sin restricciones CORS)
+  try {
+    const extResp = await sendExtensionMessage({ action: 'query_zoom', guide: clean });
+    if (extResp && extResp.html) {
+      const parsed = parseZoomHtml(extResp.html, clean);
+      return {
+        success: true,
+        ...parsed,
+        source: 'chrome-extension'
+      };
+    }
+  } catch (_) {}
+
+  // 3. Fallback directo
+  try {
+    const directUrl = `https://casilleros.zoom.red/tracking-de-envios-personas/?nro-guia=${encodeURIComponent(clean)}&tipo-consulta=1`;
+    const directResp = await fetch(directUrl, {
+      method: 'GET',
+      headers: { 'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' }
+    });
+    if (directResp.ok) {
+      const html = await directResp.text();
+      const parsed = parseZoomHtml(html, clean);
+      return {
+        success: true,
+        ...parsed,
+        source: 'direct'
+      };
+    }
+    return { success: false, courier: 'zoom', error: `HTTP ${directResp.status} al consultar Casilleros Zoom` };
+  } catch (err) {
+    return {
+      success: false,
+      courier: 'zoom',
+      error: err?.message || 'No se pudo conectar con Casilleros Zoom'
+    };
+  }
+}
+
+/**
+ * Solicita a la extensión de Chrome las prealertas activas del portal de Casilleros Zoom
+ * (https://casilleros.zoom.red/portal/postSearchPreAlertar) usando la sesión activa del navegador.
+ * Retorna un Map<trackingClean, prealerta> o null si la extensión/sesión no está disponible.
+ */
+export async function obtenerPrealertasZoomExtension() {
+  try {
+    const resp = await sendExtensionMessage({ action: 'fetch_zoom_prealerts' }, 10000);
+    if (!resp || !resp.success || !Array.isArray(resp.prealerts)) {
+      return null;
+    }
+    const map = new Map();
+    for (const item of resp.prealerts) {
+      const key = cleanTrackingNumber(item.tracking);
+      if (key) {
+        map.set(key, item);
+      }
+    }
+    return map;
+  } catch (_) {
+    return null;
+  }
+}
+
+/**
+ * Enrutador inteligente multi-courier (Liberty Express + Casilleros Zoom).
+ * - Si ya tiene guía VZLA definitiva o courier confirmado, consulta solo ese courier.
+ * - Si solo tiene Tracking USA, revisa primero las prealertas de Zoom (extensión) y luego
+ *   consulta ambos couriers automáticamente hasta encontrarlo.
+ */
+async function consultarCourierMulti(trk, zoomPrealertsMap = null) {
+  const cleanUsa = cleanTrackingNumber(trk.tracking_usa);
+  const cleanVzla = cleanTrackingNumber(trk.tracking_vzla);
+  const tieneGuiaTemporal = Boolean(cleanVzla && cleanVzla.startsWith('WRTMP-'));
+  const tieneGuiaDefinitiva = Boolean(cleanVzla && !tieneGuiaTemporal);
+
+  // 1. Si ya tiene guía definitiva, enrutar directo al courier correspondiente
+  if (tieneGuiaDefinitiva) {
+    if (isGuiaLibertyFormat(cleanVzla)) {
+      return await consultarLibertyTracking(cleanVzla);
+    }
+    if (isGuiaZoomFormat(cleanVzla) || trk.courier_vzla === 'zoom') {
+      return await consultarZoomTracking(cleanVzla);
+    }
+    // Otros couriers con guía definitiva: respetar courier_vzla si es liberty
+    if (trk.courier_vzla === 'liberty' || !trk.courier_vzla) {
+      return await consultarLibertyTracking(cleanVzla);
+    }
+    return { success: true, found: false, courier: trk.courier_vzla };
+  }
+
+  // 2. Sin guía definitiva: revisar primero prealertas activas de Casilleros Zoom (vía extensión)
+  if (cleanUsa && zoomPrealertsMap && zoomPrealertsMap.has(cleanUsa)) {
+    const pre = zoomPrealertsMap.get(cleanUsa);
+    if (pre.procesado && pre.guiaZoom && pre.guiaZoom.toUpperCase() !== 'NO DISPONIBLE') {
+      const guiaClean = cleanTrackingNumber(pre.guiaZoom);
+      const zoomRes = await consultarZoomTracking(guiaClean || cleanUsa);
+      if (zoomRes && zoomRes.success && zoomRes.found) {
+        return zoomRes;
+      }
+      // Si el rastreo público falló temporalmente, aprovechar los datos del portal
+      const estadoPortal = pre.ultimoEstado || 'Procesado en Casilleros Zoom';
+      const isDel = esEstadoEntregado(estadoPortal);
+      const isDisp = !isDel && esEstadoDisponibleRetiro(estadoPortal);
+      const isTrz = !isDel && !isDisp && esEstadoTransitoVzla(estadoPortal);
+      return {
+        success: true,
+        found: true,
+        courier: 'zoom',
+        trackingBuscado: cleanUsa,
+        trackingVzla: guiaClean || null,
+        ultimoEstado: estadoPortal,
+        fechaEstado: pre.fecha || null,
+        sucursal: null,
+        historial: [],
+        isDelivered: isDel,
+        isDisponible: isDisp,
+        isTransitoVzla: isTrz,
+        isPrealertOnly: false,
+        isInMiami: true,
+        hasMovements: true,
+        source: 'zoom-portal-extension'
+      };
+    }
+
+    // Prealerta activa en Zoom aún sin procesar en Miami -> consultar público por si acaba de ingresar
+    const zoomPub = await consultarZoomTracking(cleanUsa);
+    if (zoomPub && zoomPub.success && zoomPub.found) {
+      return zoomPub;
+    }
+
+    return {
+      success: true,
+      found: true,
+      courier: 'zoom',
+      trackingBuscado: cleanUsa,
+      trackingVzla: null,
+      ultimoEstado: 'Prealertado en Zoom (Esperando paquete en Miami)',
+      fechaEstado: pre.fecha || null,
+      sucursal: null,
+      historial: [],
+      isDelivered: false,
+      isDisponible: false,
+      isTransitoVzla: false,
+      isPrealertOnly: true,
+      isInMiami: false,
+      hasMovements: false,
+      source: 'zoom-portal-extension'
+    };
+  }
+
+  // 3. Sin guía definitiva y sin match en prealertas Zoom: consultar ambos couriers (Liberty y Zoom)
+  const numeroAConsultar = cleanUsa || cleanVzla;
+  const preferZoom = trk.courier_vzla === 'zoom';
+  const primaryFn = preferZoom ? consultarZoomTracking : consultarLibertyTracking;
+  const secondaryFn = preferZoom ? consultarLibertyTracking : consultarZoomTracking;
+
+  const primaryRes = await primaryFn(numeroAConsultar);
+  if (primaryRes && primaryRes.success && primaryRes.found) {
+    return primaryRes;
+  }
+
+  // Si tiene guía temporal de Liberty (WRTMP-), no hace falta buscar WRTMP- en Zoom salvo que tengamos tracking_usa
+  if (cleanUsa) {
+    const secondaryRes = await secondaryFn(cleanUsa);
+    if (secondaryRes && secondaryRes.success && secondaryRes.found) {
+      return secondaryRes;
+    }
+    if ((!primaryRes || !primaryRes.success) && (!secondaryRes || !secondaryRes.success)) {
+      return {
+        success: false,
+        courier: null,
+        error: primaryRes?.error || secondaryRes?.error || 'No se pudo conectar con Liberty Express ni Casilleros Zoom'
+      };
+    }
+  }
+
+  return primaryRes && primaryRes.success
+    ? primaryRes
+    : { success: true, found: false, courier: null };
 }
 
 /**
@@ -636,6 +1127,10 @@ export async function sincronizarTrackingsConCouriers({
     return resultSummary;
   }
 
+  // Intentar leer prealertas activas de Casilleros Zoom desde la extensión de Chrome (si está instalada y con sesión)
+  onProgress(0, total, 'Verificando prealertas de Zoom...');
+  const zoomPrealertsMap = await obtenerPrealertasZoomExtension();
+
   for (let i = 0; i < total; i++) {
     const trk = candidatos[i];
     const eraFalsoPositivo = esFalsoPositivoTaller(trk);
@@ -645,10 +1140,9 @@ export async function sincronizarTrackingsConCouriers({
     onProgress(i + 1, total, `Consultando ${cleanVzla || cleanUsa}...`);
 
     try {
-      // 1. Si no tiene tracking_vzla o tiene guía temporal WRTMP-, consultar con el tracking_usa en Liberty
-      // 2. Si ya tiene tracking_vzla definitivo, consultar con el tracking_vzla para verificar estado en VZLA
-      const numeroAConsultar = (cleanVzla && !cleanVzla.startsWith('WRTMP-')) ? cleanVzla : (cleanUsa || cleanVzla);
-      const res = await consultarLibertyTracking(numeroAConsultar);
+      // Enrutamiento multi-courier automático (Liberty Express + Casilleros Zoom)
+      const res = await consultarCourierMulti(trk, zoomPrealertsMap);
+      const courierDetectado = res?.courier || trk.courier_vzla || 'liberty';
 
       const batch = writeBatch(db);
       let huboCambios = false;
@@ -677,7 +1171,13 @@ export async function sincronizarTrackingsConCouriers({
       );
 
       if (res && res.success && res.found) {
-        // A) SÓLO si Liberty confirma que FÍSICAMENTE lo recibió en almacén Miami o ya está en tránsito a VZLA:
+        // Actualizar courier_vzla si fue detectado automáticamente y difiere del actual
+        if (res.courier && trk.courier_vzla !== res.courier) {
+          updatesTrk.courier_vzla = res.courier;
+          huboCambios = true;
+        }
+
+        // A) SÓLO si el courier (Liberty o Zoom) confirma que FÍSICAMENTE lo recibió en almacén Miami o ya está en tránsito a VZLA:
         if (res.isInMiami || res.isTransitoVzla || res.isDelivered || res.isDisponible) {
           if (!trk.prealertado) {
             updatesTrk.prealertado = true;
@@ -692,7 +1192,11 @@ export async function sincronizarTrackingsConCouriers({
             huboCambios = true;
           }
         } else if (res.isPrealertOnly) {
-          // Si está prealertado en Liberty esperando el paquete, verificar si courier USA ya entregó
+          // Si está prealertado esperando el paquete (Liberty WRTMP o portal Zoom), verificar si courier USA ya entregó
+          if (!trk.prealertado) {
+            updatesTrk.prealertado = true;
+            huboCambios = true;
+          }
           if (courierUsaYaEntrego) {
             updatesTrk.tracking_usa_entregado = true;
             if (!trk.tracking_usa_ultimo_estado || trk.tracking_usa_ultimo_estado.includes("viaje") || trk.tracking_usa_ultimo_estado.includes("tránsito") || trk.tracking_usa_ultimo_estado.includes("esperando")) {
@@ -703,7 +1207,7 @@ export async function sincronizarTrackingsConCouriers({
               huboCambios = true;
             }
           } else {
-            // Si el courier USA aún no entrega y Liberty solo tiene prealerta: el estado debe ser 'prealertado' (no Miami)
+            // Si el courier USA aún no entrega y solo tiene prealerta: el estado debe ser 'prealertado' (no Miami)
             if (trk.estado === 'por_prealertar' || trk.estado === 'en_miami') {
               updatesTrk.estado = 'prealertado';
               updatesTrk.prealertado = true;
@@ -717,15 +1221,15 @@ export async function sincronizarTrackingsConCouriers({
         }
 
         // B) DETECCIÓN Y ACTUALIZACIÓN DE GUÍA VZLA:
-        // Caso 1: No tenía guía y se detectó una nueva (definitiva WR01-... o prealerta WRTMP-...)
-        // Caso 2: Tenía guía temporal (WRTMP-...) y ahora Liberty emitió la guía definitiva (WR01-..., LIB-...)
+        // Caso 1: No tenía guía y se detectó una nueva (definitiva Liberty WR01-/LIB- o Zoom 131..., o prealerta WRTMP-)
+        // Caso 2: Tenía guía temporal (WRTMP-...) y ahora el courier emitió la guía definitiva
         const tieneGuiaTemporal = cleanVzla && cleanVzla.startsWith('WRTMP-');
         const esNuevaGuiaDefinitiva = res.trackingVzla && !res.trackingVzla.startsWith('WRTMP-');
         const esNuevaPrealerta = !cleanVzla && res.trackingVzla && res.trackingVzla.startsWith('WRTMP-');
 
         if ((!cleanVzla && res.trackingVzla) || (tieneGuiaTemporal && esNuevaGuiaDefinitiva)) {
           updatesTrk.tracking_vzla = res.trackingVzla;
-          updatesTrk.courier_vzla = "liberty";
+          updatesTrk.courier_vzla = courierDetectado;
           updatesTrk.auto_detectado_vzla = true;
           updatesTrk.prealertado = true;
           if (tieneGuiaTemporal) {
@@ -744,12 +1248,13 @@ export async function sincronizarTrackingsConCouriers({
             trackingId: trk.id,
             trackingUsa: cleanUsa,
             trackingVzla: res.trackingVzla,
+            courier: courierDetectado,
             estado: res.ultimoEstado,
             eraPrealerta: tieneGuiaTemporal
           });
         }
 
-        // C) Actualizar último estado descriptivo literal de Liberty
+        // C) Actualizar último estado descriptivo literal del courier (Liberty o Zoom)
         if (res.ultimoEstado && res.ultimoEstado !== trk.tracking_vzla_ultimo_estado) {
           updatesTrk.tracking_vzla_ultimo_estado = res.ultimoEstado;
           huboCambios = true;
@@ -759,10 +1264,10 @@ export async function sincronizarTrackingsConCouriers({
           huboCambios = true;
         }
 
-        // D) TRANSICIÓN INTELIGENTE DE ESTADO SEGÚN LIBERTY:
+        // D) TRANSICIÓN INTELIGENTE DE ESTADO SEGÚN EL COURIER:
         let revertirFalsoTaller = false;
         if (res.isDelivered && trk.estado !== "ya_recogido") {
-          // Si Liberty dice "Facturado / Entregado" o Retirado -> Pasa a Taller y ya recogido
+          // Si Liberty o Zoom reportan entrega final ("Facturado / Entregado", "ENTREGADO AL CLIENTE") -> Pasa a Taller
           updatesTrk.estado = "ya_recogido";
           updatesTrk.en_taller = true;
           updatesTrk.tracking_vzla_entregado = true;
@@ -772,10 +1277,11 @@ export async function sincronizarTrackingsConCouriers({
             trackingId: trk.id,
             trackingUsa: cleanUsa,
             trackingVzla: res.trackingVzla || cleanVzla,
+            courier: courierDetectado,
             estado: res.ultimoEstado
           });
         } else if (!res.isDelivered && eraFalsoPositivo) {
-          // Auto-reparación: había sido marcado "en_taller" erróneamente por "Entregado a la Aerolínea"
+          // Auto-reparación: había sido marcado "en_taller" erróneamente por un estatus intermedio
           revertirFalsoTaller = true;
           updatesTrk.en_taller = false;
           updatesTrk.tracking_vzla_entregado = false;
@@ -788,6 +1294,7 @@ export async function sincronizarTrackingsConCouriers({
             trackingId: trk.id,
             trackingUsa: cleanUsa,
             trackingVzla: res.trackingVzla || cleanVzla,
+            courier: courierDetectado,
             estado: res.ultimoEstado
           });
         } else if (res.isDisponible && trk.estado !== "ya_recogido") {
@@ -796,7 +1303,6 @@ export async function sincronizarTrackingsConCouriers({
             huboCambios = true;
           }
         } else if (res.isTransitoVzla && trk.estado !== "ya_recogido" && trk.estado !== "disponible_agencia") {
-          // Ejemplo: "Entregado a la Aerolínea", "A bordo, para ser transportado a su destino"
           if (trk.estado !== "transito_vzla") {
             updatesTrk.estado = "transito_vzla";
             huboCambios = true;
@@ -811,17 +1317,18 @@ export async function sincronizarTrackingsConCouriers({
           updatesTrk._revertirFalsoTaller = true;
         }
       } else if (res && res.success && !res.found) {
-        // Si se consultó con tracking USA y Liberty NO encontró ningún paquete:
-        // Significa que aún NO está prealertado en Liberty.
-        if (cleanUsa && (!cleanVzla || cleanVzla.startsWith('WRTMP-'))) {
-          if (trk.estado === 'prealertado' || trk.prealertado) {
-            updatesTrk.estado = 'por_prealertar';
-            updatesTrk.prealertado = false;
-            huboCambios = true;
+        // Ni Liberty ni Zoom muestran aún el paquete en rastreo público.
+        // Proteger el estado "prealertado" manual (Casilleros Zoom no muestra prealertas en rastreo público hasta ingresar a Miami).
+        if (courierUsaYaEntrego && !trk.tracking_usa_entregado) {
+          updatesTrk.tracking_usa_entregado = true;
+          updatesTrk.tracking_usa_ultimo_estado = "Entregado por Courier USA (Miami)";
+          if (trk.estado === "por_prealertar" || trk.estado === "prealertado") {
+            updatesTrk.estado = "en_miami";
           }
+          huboCambios = true;
         }
       } else if (courierUsaYaEntrego) {
-        // Si Liberty aún no lo procesa, pero UPS/USPS ya lo entregó en Miami
+        // Si los couriers aún no lo procesan, pero UPS/USPS ya lo entregó en Miami
         if (!trk.tracking_usa_entregado) {
           updatesTrk.tracking_usa_entregado = true;
           updatesTrk.tracking_usa_ultimo_estado = "Entregado por Courier USA (Miami)";
@@ -834,7 +1341,7 @@ export async function sincronizarTrackingsConCouriers({
         resultSummary.errores.push({
           id: trk.id,
           tracking: cleanVzla || cleanUsa,
-          error: res.error || 'No se pudo conectar con Liberty Express'
+          error: res.error || 'No se pudo conectar con Liberty Express ni Casilleros Zoom'
         });
         if (eraFalsoPositivo) {
           updatesTrk.en_taller = false;
@@ -871,10 +1378,13 @@ export async function sincronizarTrackingsConCouriers({
             updatesCompra.isDelivered = true;
             updatesCompra.shipping_status = "delivered";
           }
+          if (updatesTrk.courier_vzla && c.courier_vzla !== updatesTrk.courier_vzla) {
+            updatesCompra.courier_vzla = updatesTrk.courier_vzla;
+          }
           const nuevaVzlaParaCompra = updatesTrk.tracking_vzla || (res?.trackingVzla && !c.tracking_vzla ? res.trackingVzla : null);
           if (nuevaVzlaParaCompra && (!c.tracking_vzla || c.tracking_vzla.startsWith('WRTMP-') || c.tracking_vzla !== nuevaVzlaParaCompra)) {
             updatesCompra.tracking_vzla = nuevaVzlaParaCompra;
-            updatesCompra.courier_vzla = "liberty";
+            updatesCompra.courier_vzla = courierDetectado;
             updatesCompra.auto_detectado_vzla = true;
           }
           if (updatesTrk.tracking_vzla_ultimo_estado) {

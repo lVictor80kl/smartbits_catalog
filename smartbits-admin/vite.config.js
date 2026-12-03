@@ -198,11 +198,82 @@ function libertyProxyPlugin() {
   };
 }
 
+function zoomProxyPlugin() {
+  return {
+    name: 'zoom-proxy-plugin',
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        if (!req.url.startsWith('/api/zoom')) {
+          return next();
+        }
+
+        try {
+          const parsedUrl = new URL(req.url, 'http://localhost');
+
+          if (parsedUrl.pathname === '/api/zoom/query') {
+            let guide = parsedUrl.searchParams.get('guide') || parsedUrl.searchParams.get('nro-guia') || '';
+
+            if (req.method === 'POST') {
+              const chunks = [];
+              for await (const chunk of req) chunks.push(chunk);
+              const rawBody = Buffer.concat(chunks).toString();
+              try {
+                const jsonBody = JSON.parse(rawBody);
+                if (jsonBody.guide) guide = jsonBody.guide;
+              } catch (_) {
+                const params = new URLSearchParams(rawBody);
+                if (params.get('guide')) guide = params.get('guide');
+              }
+            }
+
+            const cleanGuide = String(guide).trim().replace(/\s+/g, '').toUpperCase();
+            if (!cleanGuide) {
+              res.statusCode = 400;
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(JSON.stringify({ success: false, error: 'Guía o tracking vacío' }));
+            }
+
+            const targetUrl = `https://casilleros.zoom.red/tracking-de-envios-personas/?nro-guia=${encodeURIComponent(cleanGuide)}&tipo-consulta=1`;
+            const zoomResp = await fetch(targetUrl, {
+              method: 'GET',
+              headers: {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+                'Accept-Language': 'es-VE,es;q=0.9,en;q=0.8',
+                'Referer': 'https://casilleros.zoom.red/tracking-de-envios-personas/'
+              },
+              redirect: 'follow'
+            });
+
+            const html = await zoomResp.text();
+            res.statusCode = 200;
+            res.setHeader('Content-Type', 'application/json');
+            return res.end(JSON.stringify({
+              success: zoomResp.status >= 200 && zoomResp.status < 400,
+              status: zoomResp.status,
+              html,
+              guide: cleanGuide
+            }));
+          }
+
+          return next();
+        } catch (err) {
+          console.error('[Zoom Proxy Error]:', err);
+          res.statusCode = 502;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ success: false, error: err.message }));
+        }
+      });
+    }
+  };
+}
+
 export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
     libertyProxyPlugin(),
+    zoomProxyPlugin(),
   ],
   server: {
     port: 3000,
