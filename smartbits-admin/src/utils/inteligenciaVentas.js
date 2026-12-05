@@ -14,7 +14,14 @@ export const UMBRALES_DEFAULT = {
   diasCritica: 75,
 };
 
-export const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+export const toNum = (val) => {
+  if (val === null || val === undefined || val === '') return 0;
+  if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+  const n = Number(String(val).trim().replace(',', '.'));
+  return Number.isFinite(n) ? n : 0;
+};
+
+export const round2 = (n) => Math.round(toNum(n) * 100) / 100;
 
 /**
  * Parsea fechas provenientes de Firestore Timestamp, Date, ISO YYYY-MM-DD o string.
@@ -247,12 +254,12 @@ function construirRegistrosVenta({ laptops = [], componentes = [], ventas = [], 
     const fechaVenta = parseFecha(vDoc?.fecha || l.fecha_venta);
     if (!fechaVenta) continue;
 
-    const costoReal = getCostoTotal(l) || Number(vDoc?.costo_total) || Number(l.costo_total) || 0;
-    const precioVenta = Number(vDoc?.precio_venta_usd ?? vDoc?.monto_pagado_usd ?? l.precio_final_venta ?? l.monto_pagado_usd ?? l.precio ?? 0);
-    const precioLista = Number(vDoc?.precio_total_usd ?? l.precio_total_usd ?? l.precio ?? precioVenta);
-    const descuentoUsd = Number(vDoc?.descuento_usd ?? l.descuento_usd ?? 0);
-    const descuentoPct = Number(vDoc?.descuento_pct ?? l.descuento_pct ?? (precioLista > 0 && descuentoUsd > 0 ? (descuentoUsd / precioLista) * 100 : 0));
-    const saldoPendiente = Number(vDoc?.saldo_pendiente_usd ?? l.saldo_pendiente_usd ?? 0);
+    const costoReal = toNum(getCostoTotal(l)) || toNum(vDoc?.costo_total) || toNum(l.costo_total) || 0;
+    const precioVenta = toNum(vDoc?.precio_venta_usd ?? vDoc?.monto_pagado_usd ?? l.precio_final_venta ?? l.monto_pagado_usd ?? l.precio);
+    const precioLista = toNum(vDoc?.precio_total_usd ?? l.precio_total_usd ?? l.precio ?? precioVenta);
+    const descuentoUsd = toNum(vDoc?.descuento_usd ?? l.descuento_usd);
+    const descuentoPct = toNum(vDoc?.descuento_pct ?? l.descuento_pct ?? (precioLista > 0 && descuentoUsd > 0 ? (descuentoUsd / precioLista) * 100 : 0));
+    const saldoPendiente = toNum(vDoc?.saldo_pendiente_usd ?? l.saldo_pendiente_usd);
     const ganancia = precioVenta - costoReal;
     const gastoPostventa = round2(
       (postventaPorLaptopId.get(l.id) || 0) + (vDoc?.id ? (postventaPorVentaId.get(vDoc.id) || 0) : 0)
@@ -306,13 +313,15 @@ function construirRegistrosVenta({ laptops = [], componentes = [], ventas = [], 
     const fechaVenta = parseFecha(vDoc?.fecha || c.fecha_venta);
     if (!fechaVenta) continue;
 
-    const costoReal = getCostoTotal(c) || Number(vDoc?.costo_total) || Number(c.costo_total) || 0;
-    const precioVenta = Number(vDoc?.precio_venta_usd ?? vDoc?.monto_pagado_usd ?? c.precio_final_venta ?? c.precio ?? 0);
-    const precioLista = Number(vDoc?.precio_total_usd ?? c.precio_total_usd ?? c.precio ?? precioVenta);
-    const descuentoUsd = Number(vDoc?.descuento_usd ?? c.descuento_usd ?? 0);
-    const descuentoPct = Number(vDoc?.descuento_pct ?? c.descuento_pct ?? 0);
-    const saldoPendiente = Number(vDoc?.saldo_pendiente_usd ?? c.saldo_pendiente_usd ?? 0);
+    const costoReal = toNum(getCostoTotal(c)) || toNum(vDoc?.costo_total) || toNum(c.costo_total) || 0;
+    const precioVenta = toNum(vDoc?.precio_venta_usd ?? vDoc?.monto_pagado_usd ?? c.precio_final_venta ?? c.precio);
+    const precioLista = toNum(vDoc?.precio_total_usd ?? c.precio_total_usd ?? c.precio ?? precioVenta);
+    const descuentoUsd = toNum(vDoc?.descuento_usd ?? c.descuento_usd);
+    const descuentoPct = toNum(vDoc?.descuento_pct ?? c.descuento_pct);
+    const saldoPendiente = toNum(vDoc?.saldo_pendiente_usd ?? c.saldo_pendiente_usd);
     const ganancia = precioVenta - costoReal;
+    const gastoPostventa = round2(vDoc?.id ? (postventaPorVentaId.get(vDoc.id) || 0) : 0);
+    const gananciaReal = ganancia - gastoPostventa;
     const diasInv = calcularDiasEntre(c.fecha_compra, fechaVenta);
 
     registros.push({
@@ -360,12 +369,17 @@ function construirRegistrosVenta({ laptops = [], componentes = [], ventas = [], 
     if (!fechaVenta) continue;
 
     const tipo = v.es_componente ? 'componente' : (v.laptopId ? 'laptop' : 'otro');
-    const costoReal = Number(v.costo_total) || 0;
-    const precioVenta = Number(v.precio_venta_usd ?? v.monto_pagado_usd ?? 0);
-    const precioLista = Number(v.precio_total_usd ?? precioVenta);
-    const descuentoUsd = Number(v.descuento_usd ?? 0);
-    const descuentoPct = Number(v.descuento_pct ?? 0);
-    const ganancia = v.ganancia !== undefined ? Number(v.ganancia) : (precioVenta - costoReal);
+    const costoReal = toNum(v.costo_total);
+    const precioVenta = toNum(v.precio_venta_usd ?? v.monto_pagado_usd);
+    const precioLista = toNum(v.precio_total_usd ?? precioVenta);
+    const descuentoUsd = toNum(v.descuento_usd);
+    const descuentoPct = toNum(v.descuento_pct);
+    const ganancia = v.ganancia !== undefined ? toNum(v.ganancia) : (precioVenta - costoReal);
+    const gastoPostventa = round2(
+      (v.laptopId ? (postventaPorLaptopId.get(v.laptopId) || 0) : 0) +
+      (v.id ? (postventaPorVentaId.get(v.id) || 0) : 0)
+    );
+    const gananciaReal = ganancia - gastoPostventa;
 
     registros.push({
       id: v.id,
@@ -887,10 +901,11 @@ export function calcularInteligenciaVentas({
   for (const v of ventasPeriodo) {
     if (Array.isArray(v.metodosPago) && v.metodosPago.length > 0) {
       for (const p of v.metodosPago) {
+        if (!p || typeof p !== 'object') continue;
         const esBs = esMetodoBs(p);
-        const montoUsd = Number(p.montoUSD) || (esBs
-          ? (v.tasaVenta > 0 ? (Number(p.monto) || 0) / v.tasaVenta : 0)
-          : (Number(p.monto) || 0));
+        const montoUsd = toNum(p.montoUSD) || (esBs
+          ? (v.tasaVenta > 0 ? toNum(p.monto) / v.tasaVenta : 0)
+          : toNum(p.monto));
         if (montoUsd <= 0) continue;
         if (esBs) bsEnUsdTotal += montoUsd;
         else usdTotal += montoUsd;
@@ -968,9 +983,11 @@ export function calcularInteligenciaVentas({
   // Clientes recurrentes
   const clientesMap = new Map();
   for (const v of ventasPeriodo) {
-    const cedula = String(v.cliente?.cedula || '').trim().toUpperCase();
-    const tlf = String(v.cliente?.telefono || '').replace(/[^\d]/g, '');
-    const nombre = String(v.cliente?.nombre || '').trim();
+    const cli = v.cliente;
+    const esStr = typeof cli === 'string';
+    const cedula = esStr ? '' : String(cli?.cedula || '').trim().toUpperCase();
+    const tlf = esStr ? '' : String(cli?.telefono || '').replace(/[^\d]/g, '');
+    const nombre = esStr ? cli.trim() : String(cli?.nombre || '').trim();
     const key = cedula || tlf || nombre.toLowerCase();
     if (!key) continue;
     if (!clientesMap.has(key)) {
