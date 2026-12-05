@@ -154,7 +154,18 @@ export function calcularCapitalSocios({
   const totalReembolsos = reembolsos.reduce((acc, r) => acc + (Number(r.monto) || 0), 0);
   const totalGastosOp = gastosOp.reduce((acc, g) => acc + (Number(g.monto) || 0), 0);
   const totalDiferenciales = transferencias.reduce((acc, t) => acc + (Number(t.diferencial_usd) || 0), 0);
-  const totalRevaluaciones = revaluaciones.reduce((acc, r) => acc + (Number(r.diferencia_usd) || 0), 0);
+
+  // Separar revaluaciones/spreads operativos del mes de los asientos de conciliación de apertura patrimonial
+  // para que la conciliación inicial cuadre el patrimonio ($0.00) SIN inflar la Ganancia Neta mensual ni la tendencia.
+  const esAsientoConciliacion = (r) => r?.tipo === 'conciliacion_inicial_v3';
+
+  const totalRevaluaciones = revaluaciones
+    .filter((r) => !esAsientoConciliacion(r))
+    .reduce((acc, r) => acc + (Number(r.diferencia_usd) || 0), 0);
+
+  const conciliacionComun = revaluaciones
+    .filter(esAsientoConciliacion)
+    .reduce((acc, r) => acc + (Number(r.diferencia_usd) || 0), 0);
 
   // Solo los ajustes manuales de caja registrados con el motor unificado (diferencia_usd numérico)
   const totalAjustesCaja = ajustesCaja.reduce((acc, a) => {
@@ -197,10 +208,13 @@ export function calcularCapitalSocios({
     0
   );
 
+  const conciliacionPatrimonioYsmael = conciliacionComun / 2 + ajusteDirectoYsmael;
+  const conciliacionPatrimonioVictor = conciliacionComun / 2 + ajusteDirectoVictor;
+
   const capitalActualYsmael =
-    capitalBaseYsmael + aportesYsmael - retirosYsmael + mitadResultado + ajusteDirectoYsmael;
+    capitalBaseYsmael + aportesYsmael - retirosYsmael + mitadResultado + conciliacionPatrimonioYsmael;
   const capitalActualVictor =
-    capitalBaseVictor + aportesVictor - retirosVictor + mitadResultado + ajusteDirectoVictor;
+    capitalBaseVictor + aportesVictor - retirosVictor + mitadResultado + conciliacionPatrimonioVictor;
 
   return {
     usaCierreBase,
@@ -213,6 +227,8 @@ export function calcularCapitalSocios({
     totalDiferenciales,
     totalRevaluaciones,
     totalAjustesCaja,
+    conciliacionPatrimonioYsmael,
+    conciliacionPatrimonioVictor,
     resultadoComun,
     mitadResultado,
     aportesYsmael,
