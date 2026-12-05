@@ -15,6 +15,7 @@ import {
 } from './tasasCambio';
 import { resolverComisionCuenta } from './bancos';
 import { parseDecimalInput, parseTasaInput } from './numeros';
+import { actualizarTasaConRevaluacion } from './capitalSocios';
 
 // Se re-exporta para mantener compatibilidad con las importaciones existentes
 export { parseDecimalInput };
@@ -113,8 +114,8 @@ export function useCuentasCaja() {
     correcciones: normalizacion.correcciones
   };
 
-  // Helper para añadir una cuenta nueva
-  const agregarCuenta = async ({ nombre, moneda, saldoInicial = 0, tieneComision = false, comisionPct = 0 }) => {
+  // Helper para añadir una cuenta nueva (siempre nace en $0.00 para mantener cuadre contable)
+  const agregarCuenta = async ({ nombre, moneda, tieneComision = false, comisionPct = 0 }) => {
     if (!nombre || !nombre.trim()) throw new Error('Ingresa un nombre para la cuenta.');
     const safeKey = 'dinamica_' + nombre.trim().toLowerCase().replace(/[^a-z0-9]/g, '_') + '_' + Date.now().toString().slice(-4);
     const pct = tieneComision ? parseDecimalInput(comisionPct) : 0;
@@ -128,7 +129,7 @@ export function useCuentasCaja() {
     const nuevasDinamicas = [...cuentasDinamicas, nuevaCuenta];
 
     await updateDoc(doc(db, 'caja', 'saldos'), {
-      [safeKey]: parseDecimalInput(saldoInicial),
+      [safeKey]: 0,
       _cuentas_dinamicas: nuevasDinamicas,
       [`_comisiones_cuentas.${safeKey}`]: {
         tiene_comision: Boolean(tieneComision),
@@ -160,10 +161,14 @@ export function useCuentasCaja() {
     }
   };
 
-  // Helper para eliminar una cuenta dinámica
+  // Helper para eliminar una cuenta dinámica (bloqueado si el saldo !== 0)
   const eliminarCuenta = async (cuentaKey) => {
     const esDinamica = cuentasDinamicas.some(c => c.key === cuentaKey);
     if (!esDinamica) throw new Error('Solo se pueden eliminar cuentas personalizadas creadas.');
+    const saldoActual = Number(saldos[cuentaKey]) || 0;
+    if (Math.abs(saldoActual) > 0.001) {
+      throw new Error('No puedes eliminar una cuenta con saldo distinto de 0.00. Transfiere o ajusta el saldo a 0 primero.');
+    }
     const nuevasDinamicas = cuentasDinamicas.filter(c => c.key !== cuentaKey);
     await updateDoc(doc(db, 'caja', 'saldos'), {
       _cuentas_dinamicas: nuevasDinamicas,
@@ -194,20 +199,21 @@ export function useCuentasCaja() {
       tasaEfectiva = cleanTasas.binance_usdt || cleanTasas.bcv_usd || null;
     }
 
-    const payload = {
+    const extraPayload = {
       tasas: cleanTasas,
-      updated_at: new Date()
     };
 
-    // Nunca se guarda una tasa inválida: si la API trae basura, se conserva
-    // la última tasa válida que ya tenía el sistema.
-    if (esTasaAceptable(tasaEfectiva)) {
-      payload.tasa_cambio = tasaEfectiva;
-    } else {
+    const tasaParaAplicar = esTasaAceptable(tasaEfectiva) ? tasaEfectiva : null;
+    if (!tasaParaAplicar) {
       console.warn('[Tasas] La tasa obtenida no es válida; se conserva la tasa activa anterior.');
     }
 
-    await updateDoc(doc(db, 'caja', 'saldos'), payload);
+    await actualizarTasaConRevaluacion({
+      nuevaTasa: tasaParaAplicar,
+      extraPayload,
+      origen: 'sync_tasas_online',
+      nota: `Revaluación automática Bs al sincronizar tasas (${tasaPredeterminada})`,
+    });
     return { res, updatedTasas: cleanTasas, tasaEfectiva };
   };
 
@@ -223,12 +229,14 @@ export function useCuentasCaja() {
         'Sincroniza las tasas o fija una tasa personalizada antes de usarla como referencia.'
       );
     }
-    const payload = {
-      'tasas.tasa_predeterminada': claveTasa,
-      updated_at: new Date()
-    };
-    payload.tasa_cambio = valorSeleccionado;
-    await updateDoc(doc(db, 'caja', 'saldos'), payload);
+    await actualizarTasaConRevaluacion({
+      nuevaTasa: valorSeleccionado,
+      extraPayload: {
+        'tasas.tasa_predeterminada': claveTasa,
+      },
+      origen: 'fijar_tasa_predeterminada',
+      nota: `Revaluación automática Bs al cambiar tasa activa a ${TIPO_TASA_LABELS[claveTasa] || claveTasa}`,
+    });
   };
 
   // Actualiza el valor de la tasa Custom / Manual acordada
@@ -242,14 +250,14 @@ export function useCuentasCaja() {
         `La tasa debe ser mayor a ${UMBRAL_TASA_MINIMA} Bs por dólar (ej: 1006.03). Valor recibido: ${valorSanitizado}.`
       );
     }
-    const payload = {
-      'tasas.custom': valorSanitizado,
-      updated_at: new Date()
-    };
-    if (tasaPredeterminada === TIPO_TASA.CUSTOM) {
-      payload.tasa_cambio = valorSanitizado;
-    }
-    await updateDoc(doc(db, 'caja', 'saldos'), payload);
+    await actualizarTasaConRevaluacion({
+      nuevaTasa: tasaPredeterminada === TIPO_TASA.CUSTOM ? valorSanitizado : null,
+      extraPayload: {
+        'tasas.custom': valorSanitizado,
+      },
+      origen: 'actualizar_tasa_custom',
+      nota: 'Revaluación automática Bs al actualizar tasa personalizada',
+    });
   };
 
   // Helper para actualizar la tasa de cambio global (mantiene retrocompatibilidad asignando a custom)
@@ -261,11 +269,14 @@ export function useCuentasCaja() {
         `La tasa debe ser mayor a ${UMBRAL_TASA_MINIMA} Bs por dólar (ej: 1006.03). Valor recibido: ${tasaNum}.`
       );
     }
-    await updateDoc(doc(db, 'caja', 'saldos'), {
-      tasa_cambio: tasaNum,
-      'tasas.custom': tasaNum,
-      'tasas.tasa_predeterminada': TIPO_TASA.CUSTOM,
-      updated_at: new Date()
+    await actualizarTasaConRevaluacion({
+      nuevaTasa: tasaNum,
+      extraPayload: {
+        'tasas.custom': tasaNum,
+        'tasas.tasa_predeterminada': TIPO_TASA.CUSTOM,
+      },
+      origen: 'actualizar_tasa_manual',
+      nota: 'Revaluación automática Bs por cambio manual de tasa global',
     });
   };
 

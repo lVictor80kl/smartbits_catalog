@@ -1,279 +1,157 @@
-# Smartbits — Resumen del problema de Capital de Socios y plan de corrección
+# Smartbits — Plan Maestro de Capital de Socios y Conciliación Contable (v3)
 
-**Preparado para:** Ysmael y Víctor
-**Fecha:** 04-nov-2026
-**Estado:** Documento de análisis y propuesta. **No se ha modificado nada en el sistema todavía.** Se espera el visto bueno de Víctor para ejecutar.
-
----
-
-## 1. Resumen en una página
-
-Al revisar la base de datos y los cálculos del módulo de Finanzas encontramos que el **“Capital Total”** que muestra el panel **no es la suma del capital de los dos socios**.
-
-| | Monto |
-|---|---:|
-| Capital Total del negocio (caja + inventario) | **$24.307,33** |
-| Suma del capital neto de Ysmael y Víctor | **$16.569,74** |
-| **Diferencia** | **$7.737,59** |
-
-La diferencia **no viene de las ganancias ni de los retiros**. El **98,1 %** de esa diferencia ($7.590,89) **nació el 30 de agosto, al ejecutar el corte contable**, porque se registrandos cifras que no cuadraban entre sí y el sistema no avisó. Solo **$146,70** se ha generado después del corte.
-
-La buena noticia: **el modelo de reparto 50/50 con retiros individuales ya funciona exactamente como se diseñó** (el retiro de un socio solo afecta a ese socio). Lo que falta es cerrar la cuenta de apertura y organizar el cierre de mes.
-
-**Propuesta:** repartir la diferencia de $7.737,59 en partes iguales (50/50), con lo cual el capital de cada socio queda cuadrando exactamente con la caja real + el inventario, y montar el cierre mensual automático para saber mes a mes cuánto gana y pierde cada uno.
+**Preparado para:** Ysmael y Víctor  
+**Última actualización:** 05-dic-2026  
+**Estado:** Plan revisado y blindado tras auditoría completa del código (Finanzas, Layout, Inventario y Logística). **No se ha modificado código ni base de datos todavía.** Listo para aprobación e implementación.
 
 ---
 
-## 2. El problema
+## 1. Resumen ejecutivo
 
-### 2.1 Las dos tarjetas de arriba miden cosas distintas
+El panel de Finanzas mostraba una diferencia entre el **“Capital Total (Negocio)”** (Activos reales) y la **suma del Capital Neto de Ysmael y Víctor** (Patrimonio asignado):
 
-| Tarjeta | Qué mide realmente | De dónde sale |
+| Concepto | Foto 04-nov-2026 | Estado actual (05-dic-2026) |
+|---|---:|---:|
+| Activos del negocio (Caja disponible + Inventario activo) | \$24,307.33 | **\$24,130.10** |
+| Suma del capital neto de Ysmael y Víctor | \$16,569.74 | **\$16,340.74** |
+| **Diferencia sin asignar** | **\$7,737.59** | **\$7,789.36** |
+
+* **97.5% (\$7,590.89)** nació el **30 de agosto de 2026** al ejecutar el corte contable sin validar que Activos = Capital inicial de socios.
+* **2.5% (\$198.47)** se acumuló después del corte por movimientos que alteran caja o inventario sin pasar por la fórmula de capital de los socios (subió +\$51.77 desde el 04-nov, lo que confirma que las fugas siguen activas).
+
+**Objetivo de esta v3 del plan:**
+1. Asignar la diferencia acumulada **50/50** mediante un asiento de apertura calculado **en vivo al momento de ejecutar** (sin tocar caja ni inventario).
+2. Cerrar **todas** las fugas detectadas en el código —incluyendo Finanzas, auto-sincronización de tasas en `AdminLayout.jsx`, `useCuentasCaja.js`, inventario (`Dashboard`, `ComponentsDashboard`, `GastosAdicionalesModal`) y logística (`TrackingModal`)— para que la ecuación **Activos = Capital Ysmael + Capital Víctor** cierre en **\$0.00** permanentemente.
+3. Implementar el **cierre mensual automático e inmutable** (disparado al abrir el panel a partir del día 1 de cada mes).
+
+---
+
+## 2. Diagnóstico: por qué existía y crecía la diferencia
+
+### 2.1 Las tarjetas medían cosas distintas
+* **Capital Total (Negocio):** suma **Activos reales** (`totalCajaGlobal + totalInventarioActivo`).
+* **Capital Neto Actual (Ysmael / Víctor):** suma **Patrimonio** (`capital_inicial + aportes + 50% utilidad − retiros`).
+
+### 2.2 Causa raíz en el corte del 30-ago-2026 (\$7,590.89)
+* **Activos iniciales registrados:** \$21,996.89 (Caja \$16,738.22 + Inventario \$5,258.68).
+* **Capitales iniciales registrados:** \$14,406.00 (Ysmael \$4,282.00 + Víctor \$10,124.00).
+* **Capital no asignado desde el día 1:** **\$7,590.89** (el formulario en `ConfiguracionCorte.jsx` no validaba que ambos bloques cuadraran).
+
+### 2.3 Fugas activas post-corte (\$198.47 al 05-dic) detectadas en el código
+1. **Revaluación de bolívares por cambio de tasa Bs/USD:** al actualizar la tasa global —incluyendo el `autoSyncTasas()` automático en `AdminLayout.jsx` al abrir el panel y los helpers de `useCuentasCaja.js`—, el valor en USD de las cuentas en Bs cambia inmediatamente en `totalCajaGlobal`, pero el patrimonio de los socios no se ajustaba.
+2. **Spread cambiario en movimientos en Bs:** cualquier ingreso, gasto, retiro, compra, flete o eliminación de movimiento en Bs registrado con `tasaUsada ≠ tasaGlobal` (o revertido luego con otra tasa) altera caja a la tasa global pero impacta patrimonio/inventario a la tasa histórica.
+3. **Reembolsos (`reembolsos` en `Movimientos.jsx`):** suman dinero a `caja/saldos` (suben Activos), pero `PanelPrincipal.jsx` y `ReportesCierre.jsx` nunca leían esa colección para el patrimonio.
+4. **Dos modales de ajuste manual de cuenta:** tanto `ResumenCaja.jsx` (`confirmarAjuste`) como `PanelPrincipal.jsx` (`handleGestionAjuste`) modificaban `caja/saldos` sin imputar la diferencia 50/50 a los socios.
+5. **Cuentas dinámicas en `PanelPrincipal.jsx` y `useCuentasCaja.js`:** permitía crear cuentas con `saldoInicial > 0` sin contrapartida en patrimonio, y eliminar cuentas dinámicas con saldo distinto de \$0.
+6. **Venta Rápida con costo (`handleGuardarVenta` en `PanelPrincipal.jsx`):** si se ingresaba `costo > 0`, sumaba el monto total a caja pero solo `monto − costo` al patrimonio sin descontar el costo de ninguna cuenta ni del inventario.
+7. **Costo al vender ≠ Costo en inventario:** `PanelPrincipal.jsx` valora inventario con `getCostoTotal(item)`, pero `DeliveryNote.jsx` usaba `laptop.costo_total || 0` y `ComponentDeliveryNote.jsx` usaba `(costo_compra || precio_ebay) * unidades` ignorando comisiones y gastos extra.
+8. **Fugas de inventario y logística fuera de Finanzas:**
+   * `GastosAdicionalesModal.jsx`: la opción *"Stock / Ya en caja"* (`yaRegistradoEnCaja = true`) incrementa `costo_total` del equipo (suben Activos) sin descontar caja ni registrar contrapartida en patrimonio.
+   * `TrackingModal.jsx`: `registrarFlete` descuenta el 100% de `caja/saldos`, pero solo lo reparte a ítems `tipo === 'laptop'`. Si el paquete trae solo componentes/accesorios o equipos ya vendidos (`No disponible`), el dinero sale de caja y desaparece sin entrar a inventario ni a `gastos_operativos` (y además puede perder centavos al dividir con `Math.round`).
+   * `Dashboard.jsx` y `ComponentsDashboard.jsx`: eliminar un equipo activo con `deleteDoc` (o cambiar su `disponibilidad` manualmente fuera de Nota de Entrega) altera `totalInventarioActivo` sin contrapartida.
+9. **Ventas sin cuenta y rollback con coma:** `ventas_no_asignadas` (\$6,085) y el campo fantasma `"efectivo, binance"` (−\$470) ensuciaban `caja/saldos`.
+10. **Cierres mensuales paralelos:** `ReportesCierre.jsx` usaba otra fórmula de utilidad (`ingresos − ventas.costo_total`), un acumulado `capital_acum_*` que arrancaba en \$0 ignorando el corte inicial, y cortes de fecha `<= 23:59:59` (dejando un hueco de 999 ms respecto al mes siguiente).
+
+---
+
+## 3. Reglas contables blindadas (Decisiones aprobadas)
+
+| # | Regla | Comportamiento exacto |
 |---|---|---|
-| **“Capital Total (Negocio)”** (tarjeta oscura) | **Activos**: el dinero en caja + el inventario | `caja/saldos` + costo de laptops y componentes disponibles |
-| **“Capital Neto Actual”** (Ysmael / Víctor) | **Patrimonio**: lo que le corresponde a cada socio | Corte inicial + aportes + 50 % de las ganancias − retiros propios |
-
-Nunca se iban a sumar si la contabilidad está completa. La pregunta correcta es: **¿por qué no cuadran?**
-
-### 2.2 La causa raíz: el corte contable del 30-ago-2026
-
-Al ejecutar el corte se guardaron dos bloques de datos por separado:
-
-**Paso 2 — Activos (lo que realmente existe):**
-
-| Concepto | Monto |
-|---|---:|
-| Caja inicial (USD + Bs a la tasa de 935) | $16.738,22 |
-| Inventario inicial | $5.258,68 |
-| **Total activos** | **$21.996,89** |
-
-**Paso 3 — Patrimonio (a quién pertenece):**
-
-| Concepto | Monto |
-|---|---:|
-| Capital inicial Ysmael | $4.282,00 |
-| Capital inicial Víctor | $10.124,00 |
-| **Total socios** | **$14.406,00** |
-
-```
-Activos iniciales   $21.996,89
-Capital de socios   $14.406,00
-                    ─────────────
-Sin asignar          $ 7.590,89
-```
-
-Se guardaron ambas cifras **sin validar que cuadraran**. Nada en el sistema avisó ni impidió que quedara esa diferencia.
-
-### 2.3 Composición exacta de la diferencia actual
-
-| Componente | Monto | % del total |
-|---|---:|---:|
-| Nació en el corte (capital no asignado) | $7.590,89 | **98,1 %** |
-| Generado después del corte | $146,70 | 1,9 % |
-| **Diferencia total** | **$7.737,59** | 100 % |
-
-El detalle del $146,70 (muy menor) viene de:
-
-- Ajustes manuales de cuenta que movieron caja sin registro de origen.
-- 9 ventas “rápidas” (servicios, licencias) registradas sin documento de venta asociado.
-- Diferencias entre el costo de los equipos y el costo registrado en su venta.
-- Cambio de tasa Bs/USD (935 → 997,92) sobre las cuentas en bolívares.
+| 1 | **Reparto del capital no asignado** | **50/50** entre Ysmael y Víctor. Se calcula **en vivo** al ejecutar la migración (hoy: \$7,789.36 → **+\$3,894.68** cada uno) para aterrizar en **\$0.00** exacto. |
+| 2 | **Revaluación automática de Bs y spread cambiario** | **Todo** cambio de tasa global (`AdminLayout.jsx`, `useCuentasCaja.js`, `TasasCambioModal.jsx`, `PanelPrincipal.jsx`, `ResumenCaja.jsx`) pasa por una **única función transaccional (`runTransaction`)** en `capitalSocios.js` que calcula `saldoBsTotal × (1/tasaNueva − 1/tasaAnterior)` y evita dobles registros entre pestañas abiertas. Además, en **todo** movimiento en Bs donde `tasaUsada ≠ tasaGlobal` (ventas, gastos, retiros, aportes, reembolsos, compras, fletes/extras y reversiones al eliminar) se registra el diferencial 50/50 respetando el signo: **entradas** `montoBs × (1/tasaGlobal − 1/tasaUsada)` y **salidas** `montoBs × (1/tasaUsada − 1/tasaGlobal)`. |
+| 3 | **Reembolsos (`reembolsos`)** | Todo reembolso entra como **ingreso extra 50/50** al capital de los socios. *(Ejemplo: laptop comprada en \$200 → reembolso de \$80 a PayPal suma +\$40 a cada socio; si luego la batería cuesta \$75 como gasto operativo o gasto extra, el neto queda exactamente cuadrado en Activos y Patrimonio).* |
+| 4 | **Venta Rápida con costo** | Si `costo > 0`, el formulario exige elegir: **(a)** la cuenta de caja de donde sale ese costo (se descuenta de caja automáticamente), o **(b)** marcar que el costo ya fue registrado previamente como gasto/compra (en ese caso suma 100% del cobro al capital sin doble descuento). |
+| 5 | **Cuentas dinámicas** | Toda cuenta nueva nace obligatoriamente en **\$0.00** (tanto en `PanelPrincipal.jsx`, `ResumenCaja.jsx` como en `useCuentasCaja.js`; si ya tiene fondos, se ingresan luego por Transferencia, Aporte o Ajuste 50/50). Se **bloquea la eliminación** de cualquier cuenta cuyo saldo sea distinto de \$0.00. |
+| 6 | **Ajustes manuales de cuenta** | Unificados en `PanelPrincipal.jsx` y `ResumenCaja.jsx`: el usuario escribe el saldo real del banco, el sistema convierte la diferencia a USD y la reparte **50/50** entre los socios, dejando registro auditado. Nota visible: *"Si conoces el motivo, regístralo en Movimientos."* |
+| 7 | **Integridad de inventario y logística** | • `DeliveryNote.jsx` y `ComponentDeliveryNote.jsx` calculan el costo con `getCostoTotal(item)` (sin volver a multiplicar por `unidades`), coincidiendo exactamente con `totalInventarioActivo`.<br>• `GastosAdicionalesModal.jsx`: si se marca *"Stock / Ya en caja"* (`yaRegistradoEnCaja`), el incremento en el costo del equipo registra su contrapartida de capitalización 50/50 (o se descuenta de una cuenta real) para no inflar Activos sin respaldo.<br>• `TrackingModal.jsx`: los fletes se reparten entre laptops y componentes **activos** (`Disponible`/`Coming soon`) ajustando centavos de redondeo en el último ítem; si no hay ítems activos en el paquete, el flete se registra automáticamente como `gasto_operativo` (50/50).<br>• `Dashboard.jsx` y `ComponentsDashboard.jsx`: se bloquea el borrado directo (`deleteDoc`) de equipos activos con `costo_total > 0` (exigiendo dar de baja con contrapartida contable o revertir la compra) y se advierte al cambiar `disponibilidad` manualmente fuera de Nota de Entrega. |
+| 8 | **Ventas siempre a una cuenta** | Ninguna venta puede guardarse sin cuenta destino. Se eliminan `ventas_no_asignadas` y `"efectivo, binance"` de `caja/saldos` sin alterar los saldos reales de ninguna cuenta. |
+| 9 | **Cierre mensual automático e inmutable** | Como el sistema es frontend + Firestore (sin cron backend), al abrir el panel a partir del día 1 (`AdminLayout.jsx` / `FinanzasDashboard.jsx`), si falta el cierre del mes anterior se genera automáticamente con ID fijo `YYYY-MM` (`setDoc`/transacción, idempotente y seguro ante múltiples pestañas), usando rangos semiabiertos `[inicioMes, inicioMesSiguiente)`. **Los meses cerrados quedan bloqueados** contra creación retroactiva, edición o borrado; cualquier corrección posterior se registra como movimiento en el mes abierto en curso. |
+| 10 | **Gastos postventa / garantía** | Se registran como gasto operativo del mes (50/50) vinculados al equipo vendido, mostrando el **margen real del equipo** en Inteligencia de Ventas sin contar el gasto dos veces. |
+| 11 | **Semáforo "Diferencia por conciliar"** | Muestra `Activos − (Capital Ysmael + Capital Víctor)`. Con todas las reglas anteriores activas, siempre debe marcar **\$0.00**; si algún día se desvía, avisa de inmediato. |
+| 12 | **Garantía sobre Activos** | **Nunca** se alteran los saldos reales de las cuentas bancarias/efectivo ni el inventario. El ajuste de apertura actúa únicamente sobre el patrimonio. |
 
 ---
 
-## 3. La razón: por qué pasa y por qué no lo detectamos
+## 4. Fórmula matemática unificada
 
-1. **El corte acepta dos números libres.** En el paso 2 se cargan los saldos reales de cada cuenta y el inventario; en el paso 3 se escriben a mano los capitales de cada socio. No hay ninguna comprobación de que ambos sumen lo mismo. Ahí se coló la diferencia.
-2. **El sistema nunca muestra la conciliación.** Existe un cálculo en el código (`capitalTotalSocios`) que suma ambos capitales, pero **nunca se muestra en pantalla**. Por eso nadie veía que la ecuación no cerraba.
-3. **Las tarjetas usan conceptos distintos sin aclarar.** “Capital Total (Negocio)” suena a que es el capital de los socios, pero son activos. Genera la confusión de que “falta plata” o de que “el retiro de Ysmael le restó a Víctor”.
-4. **El ajuste manual de cuenta solo tocaba la caja.** Al corregir el saldo de una cuenta porque no coincidía con el banco, el capital de los socios no se enteraba: la caja cambiaba y el patrimonio no. Cada corrección de ese tipo abría un hueco nuevo.
-5. **El cierre mensual usa otro libro de cuentas.** `capital_acum_ysmael/victor` arranca desde cero y nunca incluye el capital inicial del corte, por eso hoy muestra $271,14 y $1.804,38 en lugar de los capitales reales.
+A partir de la implementación, tanto `PanelPrincipal.jsx` como `ReportesCierre.jsx` compartirán un único motor (`src/utils/capitalSocios.js`):
 
----
+$$\text{Resultado Común del Período} = \text{Ganancia Ventas} + \text{Reembolsos} - \text{Gastos Op.} + \text{Diferenciales Cambiarios} + \text{Revaluación Bs} + \text{Ajustes Manuales USD}$$
 
-## 4. El modelo que YA funciona (y que no se toca)
+$$\text{Capital Socio} = \text{Capital Cerrado (mes anterior)} + \text{Aportes del Socio} - \text{Retiros del Socio} + \frac{\text{Resultado Común del Período}}{2}$$
 
-Esto es importante: **el reparto 50/50 y los retiros individuales ya están bien implementados**.
-
-```
-Capital Ysmael = capital inicial + aportes de Ysmael + 50 % de la utilidad − retiros de Ysmael
-Capital Víctor  = capital inicial + aportes de Víctor  + 50 % de la utilidad − retiros de Víctor
-```
-
-Ejemplo con los números de hoy (ya con la diferencia repartida):
-
-```
-Ysmael  $8.390,56   Víctor $15.916,78   Activos $24.307,34
-
-Ysmael retira $100:
-   → capital de Ysmael  $8.290,56   (−$100)
-   → capital de Víctor   $15.916,78  (sin cambios)  ✔
-   → caja / activos      $24.207,34
-   → suma de capitales   $24.207,34   (sigue cuadrando)
-```
-
-Un retiro de un socio **nunca** afecta al otro. Un gasto operativo (publicidad, gasolina, software) sí se reparte 50/50 porque es una decisión del negocio.
+**Invariante garantizado:**
+$$\text{Caja USD} + \frac{\text{Caja Bs}}{\text{Tasa Activa}} + \text{Inventario Activo} = \text{Capital Ysmael} + \text{Capital Víctor}$$
 
 ---
 
-## 5. La solución propuesta
+## 5. Proyección de cómo quedaría (con números al 05-dic-2026)
 
-### 5.1 Repartir la diferencia 50/50 (una sola vez)
-
-Se registra un **asiento de apertura** (no toca la caja; solo asigna a los socios los activos que ya existen):
-
-| Componente | Monto | Ysmael | Víctor |
+| Concepto | Antes del ajuste | Ajuste 50/50 | Después |
 |---|---:|---:|---:|
-| Capital no asignado del corte | $7.590,89 | +$3.795,45 | +$3.795,45 |
-| Diferencia residual posterior al corte | $146,70 | +$73,35 | +$73,35 |
-| **Total** | **$7.737,59** | **+$3.868,80** | **+$3.868,80** |
+| **Activos (Caja + Inventario)** | **\$24,130.10** | \$0.00 *(intacto)* | **\$24,130.10** |
+| Capital no asignado del corte (30-ago) | \$7,590.89 | +\$3,795.445 c/u | \$0.00 |
+| Residual post-corte (30-ago a hoy) | \$198.47 | +\$99.235 c/u | \$0.00 |
+| **Total ajuste por socio** | — | **+\$3,894.68 c/u** | — |
+| **Suma Capital Ysmael + Víctor** | **\$16,340.74** | **+\$7,789.36** | **\$24,130.10** |
+| **Diferencia por conciliar** | **\$7,789.36** | — | **\$0.00** |
 
-**Resultado:**
-
-| | Ysmael | Víctor | Suma |
-|---|---:|---:|---:|
-| Capital actual antes del ajuste | $4.521,76 | $12.047,98 | $16.569,74 |
-| Ajuste 50/50 | +$3.868,80 | +$3.868,80 | +$7.737,59 |
-| **Capital actual corregido** | **$8.390,56** | **$15.916,78** | **$24.307,34** |
-
-Diferencia final: **$0,00**. El capital de los socios queda igual a caja + inventario.
-
-### 5.2 Cierre de mes automático + capital “cerrado” y “aproximado”
-
-Cada mes se verá:
-
-- **Capital cerrado** (al cierre del mes anterior).
-- **El mes en curso**: ganancia de ventas, gastos operativos, diferencial cambiario, ajustes de conciliación, aportes y retiros de cada socio.
-- **Resultado del mes** (cuánto ganó/perdió cada uno) y **capital aproximado de hoy**.
-
-Con los datos reales, así queda:
-
-| Período | Resultado Ysmael | Resultado Víctor |
-|---|---:|---:|
-| Base corregida al 30-ago | $8.150,80 | $13.992,80 |
-| Agosto (30–31, parcial) | +$23,44 | +$29,81 |
-| Septiembre | +$1.111,59 | +$1.146,87 |
-| Octubre | −$700,66 | +$797,30 |
-| **Capital cerrado al 31-oct** | **$8.585,17** | **$15.966,78** |
-| Noviembre (1–3) | −$194,62 | −$50,00 |
-| **Capital aproximado hoy (04-nov)** | **$8.390,55** | **$15.916,78** |
-
-El cierre del día 1 se guarda con identificador único, de modo que **nunca se duplica** aunque el sistema se abra varias veces.
-
-### 5.3 El ajuste manual de cuenta queda simple
-
-- Tú escribes el **saldo real** que dice el banco → el sistema actualiza la cuenta.
-- La diferencia se reparte **50/50** en el capital de los socios y queda auditada (quién, cuándo, motivo).
-- Si el motivo **sí** se conoce (un gasto, un retiro, un aporte, una transferencia), se registra en la pestaña **Movimientos** con las acciones que ya existen, y cada una afecta a quien corresponde.
-- En el modal se agrega la nota: *“Si conoces el motivo, regístralo en Movimientos. Este ajuste es solo para diferencias sin explicación.”*
-
-### 5.4 Ventas: siempre a una cuenta
-
-A partir de ahora **ninguna venta puede quedar sin cuenta**: si no se elige cuenta, la venta no se guarda. Esto elimina la bolsa “ventas no asignadas” ($6.085) que hoy es dinero invisible dentro de la caja y que ya estaba duplicado en cuentas reales.
-
-### 5.5 Gastos de garantía y arreglo (postventa)
-
-- La ganancia de la venta se registra cuando se vende.
-- El cambio de cargador, arreglo o garantía se registra como **gasto operativo del mes** y se **vincula al equipo vendido**.
-- En “Inteligencia de Ventas” se verá por equipo: ganancia de la venta, costos postventa y **margen real del equipo**.
-- El gasto se cuenta una sola vez en el mes y una sola vez en el margen del equipo.
+> **Nota sobre la base histórica:** Los **\$7,590.89** se imputan como corrección de la apertura del 30-ago-2026, y el residual acumulado hasta el día de la ejecución se registra como asiento de conciliación inicial del período vigente, manteniendo el historial limpio y fiel a cada fecha.
 
 ---
 
-## 6. Hallazgos adicionales (se corrigen de paso)
+## 6. Fases de implementación
 
-| # | Hallazgo | Impacto | Qué se hará |
-|---|---|---|---|
-| 1 | `ventas_no_asignadas` = $6.085 dentro de la caja pero fuera de las cuentas | Dinero duplicado e invisible | Se limpia (ya está en las cuentas reales) y se bloquean ventas sin cuenta |
-| 2 | Campo fantasma `"efectivo, binance"` = −$470 | No es una cuenta; nació de un rollback fallido al borrar una venta | Se borra el campo y se corrige el código para que no vuelva a pasar |
-| 3 | El cierre de octubre usó otra fórmula (utilidad $2.938,61 vs $3.218,20) | Los cierres no cuadran con las tarjetas | Se unifica la fórmula y se recalculan septiembre y octubre |
-| 4 | 9 ventas “rápidas” sin documento de venta | $261,68 de ganancia sin costo ni ficha | Se conservan (son servicios), pero quedan visibles en el reporte |
-| 5 | Inventario: compras − costo de ventas = $1.044,02, pero el inventario real subió $676,78 | $367,24 de diferencia de costo | Se revisa equipo por equipo |
-| 6 | Ingresos: histórico $19.206,84 vs ventas $19.405,20; ganancia $6.376,22 vs $6.295,00 | $198,36 y $81,22 de diferencia | Se revisa con el reporte de ganancia por venta |
-| 7 | `capital_acum_*` del cierre mensual arranca en 0 | Libro paralelo inútil | Se elimina; el capital cerrado queda como única fuente |
-| 8 | 37 ajustes manuales post-corte (neto +$1.302,90 USD y +322.960,42 Bs) | No afectan al capital de los socios | Los del pasado quedan absorbidos en el ajuste de apertura; los futuros sí se reparten 50/50 |
+### Fase 1 — Motor compartido y blindaje de fugas (código, sin tocar datos aún)
+1. Crear `smartbits_catalog/smartbits-admin/src/utils/capitalSocios.js` con la fórmula unificada de capital, helper transaccional único para cambio de tasa + revaluación de Bs, helper de spread cambiario con signo según entrada/salida, conciliación y validación de período cerrado (rangos semiabiertos `[inicioMes, inicioMesSiguiente)`).
+2. **Revaluación automática de Bs centralizada:** enrutar **todo** guardado/sincronización de tasa (`AdminLayout.jsx`, `useCuentasCaja.js`, `TasasCambioModal.jsx`, `PanelPrincipal.jsx`, `ResumenCaja.jsx`) a la transacción única de `capitalSocios.js`, y registrar spread cambiario (con signo correcto) en todas las operaciones y reversiones en Bs con `tasaUsada ≠ tasaGlobal`.
+3. **Reembolsos 50/50:** incluir `collection(db, 'reembolsos')` en el cálculo de capital en `PanelPrincipal.jsx` y `ReportesCierre.jsx`.
+4. **Venta Rápida con costo:** actualizar `handleGuardarVenta` en `PanelPrincipal.jsx` para exigir cuenta de salida del costo (con descuento en caja) o confirmación de gasto ya registrado.
+5. **Cuentas dinámicas:** fijar saldo inicial en \$0 al crear cuenta y bloquear borrado si `saldo !== 0` en `useCuentasCaja.js`, `PanelPrincipal.jsx` y `ResumenCaja.jsx`.
+6. **Ajuste manual unificado:** actualizar tanto `handleGestionAjuste` (`PanelPrincipal.jsx`) como `confirmarAjuste` (`ResumenCaja.jsx`) para guardar `diferencia_usd`, `moneda`, `tasa_cambio` y sumarlo 50/50 al patrimonio.
+7. **Costos, cuentas e integridad de inventario/logística:**
+   * Unificar `DeliveryNote.jsx` y `ComponentDeliveryNote.jsx` con `getCostoTotal(item)`, exigir cuenta destino obligatoria (también en `VentasNotas.jsx`), registrar spread en pagos en Bs y corregir el rollback por cuenta en `Movimientos.jsx`.
+   * Blindar `GastosAdicionalesModal.jsx` (contrapartida para `yaRegistradoEnCaja` + spread en Bs al crear/eliminar), `TrackingModal.jsx` (reparto de flete a laptops y componentes activos con redondeo exacto, o a `gastos_operativos` si no hay ítems activos) y `Dashboard.jsx` / `ComponentsDashboard.jsx` (bloquear borrado directo de ítems activos con costo > 0).
 
----
+### Fase 2 — Cierre mensual automático e inmutable + Interfaz
+8. Auto-cierre mensual al abrir el panel a partir del día 1 (`AdminLayout.jsx` / `FinanzasDashboard.jsx` + `ReportesCierre.jsx`) usando ID fijo `YYYY-MM` (`setDoc`/transacción) y rangos `[inicioMes, inicioMesSiguiente)`, eliminando `capital_acum_*` de `finanzas/config`.
+9. **Bloqueo de meses cerrados:** impedir crear (con fecha retroactiva), editar o borrar movimientos cuya fecha pertenezca a un período ya cerrado en `Movimientos.jsx` y `VentasNotas.jsx` (mostrando aviso claro de registrar el ajuste en el mes en curso).
+10. Actualizar tarjetas en `PanelPrincipal.jsx`:
+    * Tarjeta superior: **Activos del negocio**, **Capital total socios** y semáforo **Diferencia por conciliar (\$0.00)**.
+    * Tarjetas por socio: **Capital cerrado (mes anterior)** + desglose del mes en curso (ganancia ventas, reembolsos, gastos op., diferenciales, revaluación Bs, ajustes, aportes, retiros) = **Capital actual**.
+11. Agregar validación de cuadre (`Activos === Capital Ysmael + Capital Víctor`) en `ConfiguracionCorte.jsx`.
+12. Vincular gastos operativos postventa/garantía al equipo y mostrar **Margen real** en `InteligenciaVentas.jsx`.
 
-## 7. Lo que NO se va a tocar (garantía)
-
-- **Los saldos de las cuentas de caja.** La caja actual es la verdad: ni más ni menos.
-- **El inventario.** Se suma al costo registrado de cada equipo.
-- **El ajuste de $7.737,59** es un asiento del lado del patrimonio: no entra ni sale dinero, solo asigna a los socios los activos que ya existen.
-- Los únicos campos que se limpian en `caja/saldos` son dos que **no son cuentas** (`ventas_no_asignadas` y `"efectivo, binance"`), y ninguno de los dos modifica los saldos reales.
-
----
-
-## 8. Cambios a ejecutar
-
-### Fase 1 — Corrección de datos (primero, para que los números sean reales)
-
-1. Crear el asiento de apertura de $3.868,80 por socio (capital no asignado + residual).
-2. Limpiar `ventas_no_asignadas` y el campo fantasma `"efectivo, binance"` (sin tocar saldos de cuentas).
-3. Recalcular los cierres de septiembre y octubre con la fórmula unificada (ganancia registrada por venta).
-
-### Fase 2 — Motor de capital y cierre mensual
-
-4. Nuevo cálculo del capital: base + resultado del mes + ajustes manuales 50/50 − retiros + aportes.
-5. Cierre de mes automático el día 1, idempotente (no duplica), con historial.
-6. Modal de ajuste manual: guardar diferencia en USD y repartir 50/50; nota para usar Movimientos cuando el motivo se conoce.
-7. Calcular el capital cerrado (mes anterior) y el aproximado (hoy).
-
-### Fase 3 — Interfaz
-
-8. Tarjetas por socio: capital cerrado, desglose del mes en curso (ganancia, gastos, diferenciales, retiros, aportes), resultado del mes, capital aproximado.
-9. Tarjeta superior: “Activos del negocio”, “Capital de socios (cerrado y aproximado)” y **“Diferencia por conciliar”** (debe quedar en $0).
-10. Historial de cierres mensuales.
-
-### Fase 4 — Inteligencia y preventative
-
-11. Gasto operativo postventa vinculado al equipo + columna de margen real en Inteligencia de Ventas.
-12. Validación de cuenta obligatoria en todas las ventas (DeliveryNote, ComponentDeliveryNote, VentasNotas, venta rápida).
-13. Corrección del rollback de ventas (revertir por cada cuenta del detalle, nunca por un texto con coma).
-14. Panel de conciliación: activos vs capital, ajustes del mes, ventas vs costo vs inventario.
+### Fase 3 — Migración controlada de datos (con aprobación previa)
+13. Ejecutar el **asiento de apertura dinámico** en vivo (calculando la diferencia exacta en ese instante, repartiéndola 50/50 y manejando cualquier centavo impar para dejar la diferencia en **\$0.00**).
+14. Limpiar los dos campos basura de `caja/saldos` (`ventas_no_asignadas` y `"efectivo, binance"`) sin tocar ningún saldo real.
+15. Generar/recalcular los cierres históricos (septiembre, octubre, noviembre) con la fórmula unificada y verificar en pantalla que **Diferencia por conciliar = \$0.00**.
 
 ---
 
-## 9. Decisiones ya tomadas
+## 7. Archivos del sistema a modificar
 
-| Decisión | Estado |
+| Archivo | Cambios |
 |---|---|
-| La diferencia de $7.737,59 se reparte 50/50 entre los socios | Aprobado |
-| La ganancia mensual se calcula con la ganancia registrada en cada venta | Aprobado |
-| El cierre de mes se ejecuta automáticamente el día 1 | Aprobado |
-| El ajuste manual de cuenta reparte 50/50 (sin clasificar tipos) | Aprobado |
-| `ventas_no_asignadas` se limpia y toda venta debe caer en una cuenta | Aprobado |
-| Los retiros afectan solo a su socio; las ganancias se reparten 50/50 | Ya funcionaba, se mantiene |
-| La caja real y el inventario no se tocan | Regla del negocio |
+| `smartbits_catalog/smartbits-admin/src/utils/capitalSocios.js` *(nuevo)* | Motor único de capital, transacción centralizada de cambio de tasa + revaluación de Bs, helper de spread cambiario (entrada/salida), conciliación y helper de mes cerrado |
+| `smartbits_catalog/smartbits-admin/src/components/layout/AdminLayout.jsx` | Enrutar `autoSyncTasas()` a la transacción única de revaluación y disparar verificación de auto-cierre mensual a partir del día 1 |
+| `smartbits_catalog/smartbits-admin/src/utils/useCuentasCaja.js` | Enrutar todos los cambios de tasa a la transacción única de revaluación; forzar saldo inicial \$0 al crear cuentas y bloquear borrado con saldo ≠ \$0 |
+| `smartbits_catalog/smartbits-admin/src/components/TasasCambioModal.jsx` | Usar el flujo transaccional de `useCuentasCaja.js` / `capitalSocios.js` al cambiar o sincronizar tasas |
+| `smartbits_catalog/smartbits-admin/src/pages/admin/finanzas/PanelPrincipal.jsx` | Fórmula unificada con reembolsos/revaluación/ajustes, tarjetas con capital cerrado/actual + semáforo \$0.00, Venta Rápida con costo, spread en Bs en modales rápidos, cuentas nuevas en \$0, bloqueo de borrado con saldo, `handleGestionAjuste` 50/50 |
+| `smartbits_catalog/smartbits-admin/src/pages/admin/finanzas/ResumenCaja.jsx` | Ajuste manual unificado 50/50 en USD y uso de transacción única al cambiar tasa |
+| `smartbits_catalog/smartbits-admin/src/pages/admin/finanzas/Movimientos.jsx` | Bloqueo de creación retroactiva/edición/borrado en meses cerrados, rollback por cuenta, spread cambiario en Bs (crear y eliminar) |
+| `smartbits_catalog/smartbits-admin/src/pages/admin/finanzas/ReportesCierre.jsx` | Cierre mensual con ID `YYYY-MM` y rangos semiabiertos `[inicio, inicioSiguiente)`, fórmula unificada, eliminación de `capital_acum_*` |
+| `smartbits_catalog/smartbits-admin/src/pages/admin/finanzas/ConfiguracionCorte.jsx` | Validación obligatoria Activos = Capital socios + herramienta de asiento de apertura |
+| `smartbits_catalog/smartbits-admin/src/pages/admin/finanzas/VentasNotas.jsx` | Cuenta obligatoria al editar pagos y respeto a meses cerrados |
+| `smartbits_catalog/smartbits-admin/src/pages/admin/finanzas/InteligenciaVentas.jsx` | Gasto postventa/garantía vinculado y columna de margen real por equipo |
+| `smartbits_catalog/smartbits-admin/src/pages/admin/DeliveryNote.jsx` | Cuenta obligatoria + costo calculado con `getCostoTotal()` + spread cambiario en pagos en Bs |
+| `smartbits_catalog/smartbits-admin/src/pages/admin/ComponentDeliveryNote.jsx` | Cuenta obligatoria + costo calculado con `getCostoTotal()` + spread cambiario en pagos en Bs |
+| `smartbits_catalog/smartbits-admin/src/components/GastosAdicionalesModal.jsx` | Contrapartida contable para gastos marcados como *"Stock / Ya en caja"* y spread cambiario en Bs al crear/eliminar |
+| `smartbits_catalog/smartbits-admin/src/pages/admin/trackings/TrackingModal.jsx` | Distribución de flete a laptops y componentes activos (con redondeo exacto) o a `gastos_operativos` si no hay ítems activos + spread en Bs |
+| `smartbits_catalog/smartbits-admin/src/pages/admin/Dashboard.jsx` | Bloquear borrado directo de laptops activas con costo > 0 (exigir baja/ajuste contable o reversión) |
+| `smartbits_catalog/smartbits-admin/src/pages/admin/ComponentsDashboard.jsx` | Bloquear borrado directo de componentes activos con costo > 0 (exigir baja/ajuste contable o reversión) |
 
 ---
 
-## 10. Pendiente de confirmación
-
-1. **Visto bueno de Víctor** a este documento y a las decisiones de la sección 9.
-2. Si Víctor prefiere otra proporción para el reparto de $7.737,59 (por ejemplo, todo a un socio), se ajusta antes de ejecutar.
-3. Definir si, en el futuro, las diferencias de revaluación por cambio de la tasa Bs/USD se reparten 50/50 al cierre o se muestran aparte. Por ahora, con las tasas actuales, el efecto es menor a $25.
-
----
-
-## 11. Nota sobre el acceso a datos
-
-Para este análisis se leyó la base de datos de Firestore **en modo solo lectura** (el código no escribió nada) con una clave de servicio temporal. **Esa clave debe revocarse** en Google Cloud → IAM y administración → Cuentas de servicio → eliminar la clave, y borrarse el archivo local.
-
----
-
-## 12. Archivos del sistema que se van a modificar
-
-| Archivo | Qué se toca |
-|---|---|
-| `smartbits-admin/src/pages/admin/finanzas/PanelPrincipal.jsx` | Tarjetas de capital, resultado del mes, capital cerrado/aproximado |
-| `smartbits-admin/src/pages/admin/finanzas/ConfiguracionCorte.jsx` | Validación de que activos = capitales y registro del ajuste de apertura |
-| `smartbits-admin/src/pages/admin/finanzas/Movimientos.jsx` | Rollback de ventas por cuenta, bloqueo de claves con coma |
-| `smartbits-admin/src/pages/admin/finanzas/ReportesCierre.jsx` | Cierre mensual automático, fórmula unificada, capital cerrado |
-| `smartbits-admin/src/pages/admin/finanzas/ResumenCaja.jsx` | Ajuste manual: diferencia en USD y reparto 50/50 |
-| `smartbits-admin/src/pages/admin/finanzas/InteligenciaVentas.jsx` | Margen real por equipo (postventa) |
-| `smartbits-admin/src/pages/admin/DeliveryNote.jsx` / `ComponentDeliveryNote.jsx` | Cuenta obligatoria en toda venta |
-| `smartbits-admin/src/pages/admin/finanzas/VentasNotas.jsx` | Cuenta obligatoria al editar pagos de una venta |
-| `smartbits-admin/src/utils/` (nuevo) | Lógica compartida de capital, cierres y conciliación |
-
-**Ningún cambio en la base de datos sin que Víctor lo apruebe.**
+**Ningún cambio de código ni base de datos se ha ejecutado todavía.** Una vez revisen este documento y den luz verde, procedemos con la Fase 1 y Fase 2 en código y luego la Fase 3 en datos.

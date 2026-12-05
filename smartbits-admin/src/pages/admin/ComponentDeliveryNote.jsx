@@ -6,6 +6,8 @@ import { db } from '../../firebase';
 import { useCuentasCaja, parseDecimalInput } from '../../utils/useCuentasCaja';
 import { parseTasaInput, formatearDecimalInput } from '../../utils/numeros';
 import { calcularResumenVenta, pagosSinMonto } from '../../utils/resumenVenta';
+import { getCostoTotal } from '../../utils/costos';
+import { registrarSpreadBs } from '../../utils/capitalSocios';
 import TasasChipsSelector from '../../components/TasasChipsSelector';
 import TasasCambioModal from '../../components/TasasCambioModal';
 
@@ -165,14 +167,26 @@ export default function ComponentDeliveryNote() {
             totalPagadoUSD += montoUSD;
             return {
               metodo: p.metodo,
-              cuentaKey: p.cuentaKey || (esBs ? 'venezuela' : 'efectivo'),
+              cuentaKey: p.cuentaKey || '',
               monto,
               montoUSD,
               moneda: esBs ? 'BS' : 'USD'
             };
           });
 
-        const costoTotal = (Number(component.costo_compra) || Number(component.precio_ebay) || 0) * unidades;
+        if (metodosPago.length === 0) {
+          alert('Debes registrar al menos un método de pago con monto mayor a 0 y cuenta destino.');
+          setUpdatingStatus(false);
+          return;
+        }
+        const pagoSinCuenta = metodosPago.find(p => !p.cuentaKey || !todasCuentas.some(c => c.key === p.cuentaKey));
+        if (pagoSinCuenta) {
+          alert(`Selecciona una cuenta destino válida para el método "${pagoSinCuenta.metodo}". Ninguna venta puede guardarse sin cuenta.`);
+          setUpdatingStatus(false);
+          return;
+        }
+
+        const costoTotal = getCostoTotal(component);
         const ganancia = totalPagadoUSD - costoTotal;
         const porcentaje_ganancia = costoTotal > 0 ? (ganancia / costoTotal) * 100 : 0;
 
@@ -205,7 +219,7 @@ export default function ComponentDeliveryNote() {
         if (cajaSnap.exists()) {
           const cajaUpdates = { updated_at: new Date() };
           for (const pago of metodosPago) {
-            const cuenta = pago.cuentaKey || (pago.moneda === 'BS' ? 'venezuela' : 'efectivo');
+            const cuenta = pago.cuentaKey;
             if (cuenta) {
               const cuentaObj = todasCuentas.find(c => c.key === cuenta);
               const esBs = cuentaObj ? cuentaObj.moneda === 'BS' : pago.moneda === 'BS';
@@ -215,10 +229,22 @@ export default function ComponentDeliveryNote() {
               }
             }
           }
-          if (metodosPago.length === 0 && totalPagadoUSD > 0) {
-            cajaUpdates.ventas_no_asignadas = increment(totalPagadoUSD);
-          }
           await updateDoc(cajaRef, cajaUpdates);
+
+          // Registrar diferencial inmediato si hubo pagos en Bs con tasa distinta a la global
+          for (const pago of metodosPago) {
+            if (pago.moneda === 'BS' && pago.monto > 0 && tasaNum > 0 && tasaCambio > 0) {
+              await registrarSpreadBs({
+                montoBs: pago.monto,
+                tasaUsada: tasaNum,
+                tasaGlobal: tasaCambio,
+                direccion: 'entrada',
+                concepto: `Spread venta componente ${component.nombre || ''}`.trim(),
+                origen: 'delivery_note_componente',
+                referenciaId: id,
+              });
+            }
+          }
         }
 
         // 3. Registrar en historico de ingresos con moneda original
