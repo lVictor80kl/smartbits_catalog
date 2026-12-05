@@ -61,6 +61,10 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
+    match /revaluaciones_cambiarias/{document=**} {
+      allow read, write: if isAdmin();
+    }
+
     match /cierres_mensuales/{document=**} {
       allow read, write: if isAdmin();
     }
