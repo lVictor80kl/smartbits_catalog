@@ -375,6 +375,8 @@ export default function PanelPrincipal({ onNavigateTab }) {
     totalDiferenciales: diferencialesPeriodo,
     totalRevaluaciones: revaluacionesPeriodo,
     totalAjustesCaja: ajustesCajaPeriodo,
+    conciliacionPatrimonioYsmael,
+    conciliacionPatrimonioVictor,
     retirosYsmael,
     retirosVictor,
     aportesYsmael,
@@ -1112,6 +1114,14 @@ export default function PanelPrincipal({ onNavigateTab }) {
               <span>{usaCierreBase ? `Capital cerrado (${ultimoCierre.mes_label || ultimoCierre.periodo})` : 'Capital inicial de corte'}</span>
               <span className="font-semibold text-slate-800 dark:text-slate-200">{fmt(capitalBaseYsmael)}</span>
             </div>
+            {Math.abs(conciliacionPatrimonioYsmael) >= 0.005 && (
+              <div className="flex justify-between text-slate-600 dark:text-slate-400">
+                <span>± Conciliación apertura</span>
+                <span className="font-semibold text-indigo-600 dark:text-indigo-400">
+                  {conciliacionPatrimonioYsmael >= 0 ? '+' : '-'}{fmt(Math.abs(conciliacionPatrimonioYsmael))}
+                </span>
+              </div>
+            )}
             <div className="flex justify-between text-slate-600 dark:text-slate-400">
               <span>+ 50% Ganancia ventas</span>
               <span className="font-semibold text-emerald-600 dark:text-emerald-400">+{fmt(mitadGananciaVentas)}</span>
@@ -1176,6 +1186,14 @@ export default function PanelPrincipal({ onNavigateTab }) {
               <span>{usaCierreBase ? `Capital cerrado (${ultimoCierre.mes_label || ultimoCierre.periodo})` : 'Capital inicial de corte'}</span>
               <span className="font-semibold text-slate-800 dark:text-slate-200">{fmt(capitalBaseVictor)}</span>
             </div>
+            {Math.abs(conciliacionPatrimonioVictor) >= 0.005 && (
+              <div className="flex justify-between text-slate-600 dark:text-slate-400">
+                <span>± Conciliación apertura</span>
+                <span className="font-semibold text-indigo-600 dark:text-indigo-400">
+                  {conciliacionPatrimonioVictor >= 0 ? '+' : '-'}{fmt(Math.abs(conciliacionPatrimonioVictor))}
+                </span>
+              </div>
+            )}
             <div className="flex justify-between text-slate-600 dark:text-slate-400">
               <span>+ 50% Ganancia ventas</span>
               <span className="font-semibold text-emerald-600 dark:text-emerald-400">+{fmt(mitadGananciaVentas)}</span>
