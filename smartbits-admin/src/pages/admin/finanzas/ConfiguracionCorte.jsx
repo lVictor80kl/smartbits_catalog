@@ -1,10 +1,18 @@
 import { useState, useEffect } from 'react';
-import { doc, getDoc, setDoc, serverTimestamp, collection, getDocs, writeBatch } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, deleteField, serverTimestamp, collection, getDocs, query, where, writeBatch } from 'firebase/firestore';
 import { db } from '../../../firebase';
 import { ShieldCheck, ArrowRight, ArrowLeft, CheckCircle2, AlertTriangle, RefreshCw, Layers, DollarSign, Users, Landmark, Sparkles, Trash2 } from 'lucide-react';
 import { useCorteContable } from '../../../utils/useCorteContable';
 import { getCostoTotal, getGastosExtraTotal } from '../../../utils/costos';
 import { normalizarTasas, resolverTasaCalculo, UMBRAL_TASA_MINIMA } from '../../../utils/tasasCambio';
+import {
+  calcularCapitalSocios,
+  calcularConciliacion,
+  getUltimoCierre,
+  getInicioPeriodoAbierto,
+  registrarAjustePatrimonio,
+  round2,
+} from '../../../utils/capitalSocios';
 
 const CUENTAS_BASE = [
   { key: 'efectivo', label: 'Efectivo', moneda: 'USD' },
@@ -135,6 +143,135 @@ export default function ConfiguracionCorte({ onCorteRealizado }) {
   }, [corte]);
 
   const [cleaning, setCleaning] = useState(false);
+  const [conciliandoFase3, setConciliandoFase3] = useState(false);
+
+  const handleEjecutarConciliacionFase3 = async () => {
+    if (!corte) return;
+    setConciliandoFase3(true);
+    try {
+      // 1. Leer estado actual EN VIVO (Activos y movimientos del período abierto)
+      const [cajaSnap, laptopsSnap, compSnap, cierresSnap] = await Promise.all([
+        getDoc(doc(db, 'caja', 'saldos')),
+        getDocs(collection(db, 'laptops')),
+        getDocs(collection(db, 'componentes')),
+        getDocs(collection(db, 'cierres_mensuales')),
+      ]);
+      const cajaData = cajaSnap.exists() ? cajaSnap.data() : {};
+      const dinamicas = cajaData._cuentas_dinamicas || [];
+      const allCuentas = [...CUENTAS_BASE, ...dinamicas];
+      const { tasas: tasasCaja } = normalizarTasas(cajaData.tasas || {});
+      const tasaActiva = resolverTasaCalculo(cajaData.tasa_cambio, tasasCaja).tasa;
+
+      const totalUSD = allCuentas
+        .filter(c => c.moneda === 'USD')
+        .reduce((acc, c) => acc + (Number(cajaData[c.key]) || 0), 0);
+      const totalBSenUSD = tasaActiva > 0
+        ? allCuentas
+            .filter(c => c.moneda === 'BS')
+            .reduce((acc, c) => acc + (Number(cajaData[c.key]) || 0) / tasaActiva, 0)
+        : 0;
+      const totalCajaGlobal = totalUSD + totalBSenUSD;
+
+      const estadosActivos = ['Disponible', 'Coming soon'];
+      let totalInventarioActivo = 0;
+      laptopsSnap.docs.forEach(d => {
+        if (estadosActivos.includes(d.data().disponibilidad)) totalInventarioActivo += getCostoTotal(d.data());
+      });
+      compSnap.docs.forEach(d => {
+        if (estadosActivos.includes(d.data().disponibilidad)) totalInventarioActivo += getCostoTotal(d.data());
+      });
+
+      const cierres = cierresSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+      const ultimoCierre = getUltimoCierre(cierres);
+      const fechaInicio = getInicioPeriodoAbierto(corte, ultimoCierre);
+
+      const qSince = (colName) =>
+        query(collection(db, colName), where('fecha', '>=', fechaInicio || new Date(0)));
+
+      const [
+        snapIng, snapReemb, snapGastosOp, snapRetiros, snapTransf, snapAportes, snapReval, snapAjustes
+      ] = await Promise.all([
+        getDocs(qSince('historico_ingresos')),
+        getDocs(qSince('reembolsos')),
+        getDocs(qSince('gastos_operativos')),
+        getDocs(qSince('gastos_personales')),
+        getDocs(qSince('transferencias_internas')),
+        getDocs(qSince('aportes_socios')),
+        getDocs(qSince('revaluaciones_cambiarias')),
+        getDocs(qSince('auditoria_caja')),
+      ]);
+
+      const calc = calcularCapitalSocios({
+        corte,
+        cierreBase: ultimoCierre,
+        ingresos: snapIng.docs.map(d => d.data()),
+        reembolsos: snapReemb.docs.map(d => d.data()),
+        gastosOp: snapGastosOp.docs.map(d => d.data()),
+        transferencias: snapTransf.docs.map(d => d.data()),
+        revaluaciones: snapReval.docs.map(d => d.data()),
+        ajustesCaja: snapAjustes.docs.map(d => d.data()),
+        aportes: snapAportes.docs.map(d => d.data()),
+        retiros: snapRetiros.docs.map(d => d.data()),
+      });
+
+      const conc = calcularConciliacion({
+        totalCajaGlobal,
+        totalInventarioActivo,
+        capitalActualYsmael: calc.capitalActualYsmael,
+        capitalActualVictor: calc.capitalActualVictor,
+      });
+
+      const mitadBase = Math.trunc((conc.diferencia / 2) * 100) / 100;
+      const residuoCentavo = round2(conc.diferencia - mitadBase * 2);
+      const ajusteYsmael = round2(mitadBase + residuoCentavo);
+      const ajusteVictor = mitadBase;
+
+      const confirmar = window.confirm(
+        `🔍 Conciliación en vivo (Fase 3):\n\n` +
+        `• Activos reales (intactos): $${conc.totalActivos.toFixed(2)}\n` +
+        `• Patrimonio actual socios: $${conc.totalPatrimonio.toFixed(2)}\n` +
+        `• Diferencia exacta a asignar 50/50: $${conc.diferencia.toFixed(2)}\n` +
+        `   → Ysmael: ${ajusteYsmael >= 0 ? '+' : ''}$${ajusteYsmael.toFixed(2)}\n` +
+        `   → Víctor: ${ajusteVictor >= 0 ? '+' : ''}$${ajusteVictor.toFixed(2)}\n\n` +
+        `Además se limpiarán los campos basura de caja/saldos ("ventas_no_asignadas" y "efectivo, binance") sin alterar ningún saldo real, y se activará el cierre mensual automático.\n\n` +
+        `¿Deseas ejecutar la migración ahora?`
+      );
+      if (!confirmar) {
+        setConciliandoFase3(false);
+        return;
+      }
+
+      if (Math.abs(conc.diferencia) >= 0.01) {
+        await registrarAjustePatrimonio({
+          diferenciaUsd: round2(mitadBase * 2),
+          ajusteExtraYsmael: residuoCentavo,
+          tipo: 'conciliacion_inicial_v3',
+          concepto: `Asiento de conciliación inicial 50/50 (Plan v3: Activos $${conc.totalActivos.toFixed(2)} vs Patrimonio $${conc.totalPatrimonio.toFixed(2)})`,
+          origen: 'fase3_migracion',
+        });
+      }
+
+      // Limpiar campos basura de caja/saldos sin tocar ningún saldo real
+      await updateDoc(doc(db, 'caja', 'saldos'), {
+        ventas_no_asignadas: deleteField(),
+        'efectivo, binance': deleteField(),
+        updated_at: new Date(),
+      });
+
+      // Activar cierre mensual automático en corte_contable
+      await updateDoc(doc(db, 'finanzas', 'corte_contable'), {
+        cierre_automatico_activo: true,
+        conciliacion_v3_fecha: serverTimestamp(),
+        updated_at: serverTimestamp(),
+      });
+
+      alert('✅ ¡Migración Fase 3 completada! Diferencia por conciliar ahora en $0.00 y campos basura eliminados.');
+    } catch (err) {
+      console.error(err);
+      alert('Error en la conciliación Fase 3: ' + err.message);
+    }
+    setConciliandoFase3(false);
+  };
 
   const cargarInventarioActual = async () => {
     try {
@@ -248,6 +385,25 @@ export default function ConfiguracionCorte({ onCorteRealizado }) {
       );
     }
 
+    const invFinal = usarInvSugerido ? Number(inventarioSugerido) : Number(inventarioManual);
+    const totalCajaCorteUSD = todasCuentas.reduce((acc, c) => {
+      const v = Number(saldosCaja[c.key]) || 0;
+      return acc + (c.moneda === 'BS' ? v / tasaNum : v);
+    }, 0);
+    const totalActivosCorte = round2(totalCajaCorteUSD + invFinal);
+    const totalCapitalSociosCorte = round2(Number(capitalYsmael) + Number(capitalVictor));
+    const diffCorte = round2(totalActivosCorte - totalCapitalSociosCorte);
+
+    if (Math.abs(diffCorte) >= 0.01) {
+      return alert(
+        `El corte contable NO cuadra:\n\n` +
+        `• Activos (Caja + Inventario): $${totalActivosCorte.toFixed(2)}\n` +
+        `• Capital Ysmael + Víctor: $${totalCapitalSociosCorte.toFixed(2)}\n` +
+        `• Diferencia sin asignar: $${diffCorte.toFixed(2)}\n\n` +
+        `Para proteger la ecuación Activos = Patrimonio, ajusta el capital inicial de los socios hasta que la diferencia sea $0.00.`
+      );
+    }
+
     const confirmar = window.confirm(
       "⚠️ ¿Confirmas ejecutar el Corte Contable con estos valores de Punto Cero?\n\n" +
       "1. Se fijarán los saldos iniciales de cada caja.\n" +
@@ -258,7 +414,6 @@ export default function ConfiguracionCorte({ onCorteRealizado }) {
 
     setSaving(true);
     try {
-      const invFinal = usarInvSugerido ? Number(inventarioSugerido) : Number(inventarioManual);
       const saldosFinales = {};
       Object.keys(saldosCaja).forEach(k => {
         saldosFinales[k] = Number(saldosCaja[k]) || 0;
@@ -367,6 +522,29 @@ export default function ConfiguracionCorte({ onCorteRealizado }) {
                 </div>
               );
             })}
+          </div>
+        </div>
+
+        {/* Herramienta Fase 3: Conciliación Inicial y Limpieza Controlada */}
+        <div className="pt-4 border-t border-slate-100 dark:border-slate-800">
+          <div className="p-4 rounded-xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/50 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <h4 className="text-sm font-bold text-amber-900 dark:text-amber-200 flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-amber-600" />
+                Conciliación Inicial 50/50 y Limpieza (Fase 3)
+              </h4>
+              <p className="text-xs text-amber-800/90 dark:text-amber-300/80">
+                Calcula en vivo la diferencia entre Activos reales y Patrimonio, la asigna 50/50 sin tocar saldos bancarios ni inventario, limpia los campos basura de caja y activa el cierre mensual automático.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleEjecutarConciliacionFase3}
+              disabled={conciliandoFase3}
+              className="px-4 py-2.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-xl shadow-sm transition-colors disabled:opacity-50 shrink-0 cursor-pointer"
+            >
+              {conciliandoFase3 ? 'Calculando...' : 'Ejecutar Conciliación Fase 3'}
+            </button>
           </div>
         </div>
       </div>

@@ -16,12 +16,15 @@ import {
 } from '../../../utils/rastreoSaldos';
 import { 
   TrendingDown, Users, ArrowRightLeft, PlusCircle, Search, Trash2, Edit2, 
-  Loader2, Filter, AlertCircle, CheckCircle, Calendar, RefreshCw, X, Save
+  Loader2, Filter, AlertCircle, CheckCircle, Calendar, RefreshCw, X, Save, Lock
 } from 'lucide-react';
+import { esPeriodoCerrado, registrarSpreadBs } from '../../../utils/capitalSocios';
+import { useCierresMensuales } from '../../../utils/useReporteMensualVivo';
 
 export default function Movimientos() {
   const { corte, loading: loadingCorte } = useCorteContable();
   const { todasCuentas, cuentasUSD, cuentasBS, tasaCambio: tasaHook, saldos, loading: loadingCuentas } = useCuentasCaja();
+  const { periodosCerradosSet } = useCierresMensuales();
 
   // Tipo de operación en formulario: 'gasto_op' | 'retiro' | 'transferencia'
   const [tipoOperacion, setTipoOperacion] = useState('gasto_op');
@@ -422,7 +425,7 @@ export default function Movimientos() {
         const tasaUsada = esBs ? (parseTasaInput(formGasto.tasa) || tasaCambio) : 1;
         const montoUsd = esBs ? montoNum / tasaUsada : montoNum;
 
-        await addDoc(collection(db, 'gastos_operativos'), {
+        const gastoRef = await addDoc(collection(db, 'gastos_operativos'), {
           categoria: formGasto.categoria,
           concepto: formGasto.concepto,
           monto: montoUsd,
@@ -430,6 +433,7 @@ export default function Movimientos() {
           moneda_original: esBs ? 'BS' : 'USD',
           tasa_cambio: tasaUsada,
           metodo_pago: formGasto.metodo_pago,
+          ...(formGasto.laptop_id ? { laptop_id: formGasto.laptop_id, venta_id: formGasto.venta_id || null } : {}),
           fecha: serverTimestamp()
         });
 
@@ -439,7 +443,19 @@ export default function Movimientos() {
             updated_at: new Date()
           });
         }
-        setFormGasto({ categoria: 'publicidad', concepto: '', monto: '', metodo_pago: 'efectivo', tasa: '' });
+
+        if (esBs) {
+          await registrarSpreadBs({
+            montoBs: montoNum,
+            tasaUsada,
+            tasaGlobal: tasaCambio,
+            direccion: 'salida',
+            concepto: `Spread gasto operativo: ${formGasto.concepto}`,
+            origen: 'movimientos_gasto_op',
+            referenciaId: gastoRef.id,
+          });
+        }
+        setFormGasto({ categoria: 'publicidad', concepto: '', monto: '', metodo_pago: 'efectivo', tasa: '', laptop_id: '', venta_id: '' });
         alert("✅ Gasto operativo registrado.");
       } 
       else if (tipoOperacion === 'retiro') {
@@ -452,7 +468,7 @@ export default function Movimientos() {
         const tasaUsada = esBs ? (parseTasaInput(formRetiro.tasa) || tasaCambio) : 1;
         const montoUsd = esBs ? montoNum / tasaUsada : montoNum;
 
-        await addDoc(collection(db, 'gastos_personales'), {
+        const retiroRef = await addDoc(collection(db, 'gastos_personales'), {
           socio: formRetiro.socio,
           concepto: formRetiro.concepto,
           monto: montoUsd,
@@ -471,6 +487,18 @@ export default function Movimientos() {
             updated_at: new Date()
           });
         }
+
+        if (esBs) {
+          await registrarSpreadBs({
+            montoBs: montoNum,
+            tasaUsada,
+            tasaGlobal: tasaCambio,
+            direccion: 'salida',
+            concepto: `Spread retiro socio (${formRetiro.socio}): ${formRetiro.concepto}`,
+            origen: 'movimientos_retiro',
+            referenciaId: retiroRef.id,
+          });
+        }
         setFormRetiro({ socio: 'ysmael', concepto: '', monto: '', cuenta_salida: 'efectivo', tasa: '' });
         alert("✅ Retiro de socio registrado.");
       }
@@ -484,7 +512,7 @@ export default function Movimientos() {
         const tasaUsada = esBs ? (parseTasaInput(formAporte.tasa) || tasaCambio) : 1;
         const montoUsd = esBs ? montoNum / tasaUsada : montoNum;
 
-        await addDoc(collection(db, 'aportes_socios'), {
+        const aporteRef = await addDoc(collection(db, 'aportes_socios'), {
           socio: formAporte.socio,
           concepto: formAporte.concepto,
           monto: montoUsd,
@@ -499,6 +527,18 @@ export default function Movimientos() {
           await updateDoc(doc(db, 'caja', 'saldos'), {
             [formAporte.cuenta_destino]: increment(montoNum),
             updated_at: new Date()
+          });
+        }
+
+        if (esBs) {
+          await registrarSpreadBs({
+            montoBs: montoNum,
+            tasaUsada,
+            tasaGlobal: tasaCambio,
+            direccion: 'entrada',
+            concepto: `Spread aporte socio (${formAporte.socio}): ${formAporte.concepto}`,
+            origen: 'movimientos_aporte',
+            referenciaId: aporteRef.id,
           });
         }
         setFormAporte({ socio: 'ysmael', concepto: '', monto: '', cuenta_destino: 'efectivo', tasa: '' });
@@ -569,7 +609,7 @@ export default function Movimientos() {
         const tasaUsada = esBs ? (parseTasaInput(formReembolso.tasa) || tasaCambio) : 1;
         const montoUsd = esBs ? montoNum / tasaUsada : montoNum;
 
-        await addDoc(collection(db, 'reembolsos'), {
+        const reembRef = await addDoc(collection(db, 'reembolsos'), {
           categoria: formReembolso.categoria,
           concepto: formReembolso.concepto,
           monto: montoUsd,
@@ -584,6 +624,18 @@ export default function Movimientos() {
           await updateDoc(doc(db, 'caja', 'saldos'), {
             [formReembolso.cuenta_destino]: increment(montoNum),
             updated_at: new Date()
+          });
+        }
+
+        if (esBs) {
+          await registrarSpreadBs({
+            montoBs: montoNum,
+            tasaUsada,
+            tasaGlobal: tasaCambio,
+            direccion: 'entrada',
+            concepto: `Spread reembolso: ${formReembolso.concepto}`,
+            origen: 'movimientos_reembolso',
+            referenciaId: reembRef.id,
           });
         }
         setFormReembolso({ categoria: 'reembolso', concepto: '', monto: '', cuenta_destino: 'paypal', tasa: '' });
@@ -601,6 +653,12 @@ export default function Movimientos() {
     const { item } = deleteModal;
     if (!item) return;
 
+    if (esFechaEnMesCerrado(item.fecha, cierresMensuales)) {
+      alert('Este movimiento pertenece a un mes cerrado y no puede eliminarse. Registra el ajuste en el mes en curso.');
+      setDeleteModal({ open: false, item: null, processing: false });
+      return;
+    }
+
     // Los ajustes manuales de caja se administran desde ResumenCaja / PanelPrincipal
     if (item.tipo_mov === 'ajuste') {
       setDeleteModal({ open: false, item: null, processing: false });
@@ -610,13 +668,33 @@ export default function Movimientos() {
     setDeleteModal(p => ({ ...p, processing: true }));
 
     try {
+      const compensarSpreadBorrado = async (mov, direccionReversion) => {
+        if (mov.moneda_original !== 'BS') return;
+        const montoBs = Number(mov.monto_original) || 0;
+        const tasaHist = Number(mov.tasa_cambio) || (Number(mov.monto) > 0 ? montoBs / Number(mov.monto) : 0);
+        if (montoBs > 0 && tasaHist > 0 && tasaCambio > 0) {
+          await registrarSpreadBs({
+            montoBs,
+            tasaUsada: tasaHist,
+            tasaGlobal: tasaCambio,
+            direccion: direccionReversion,
+            concepto: `Compensación spread al eliminar: ${mov.concepto || mov.tipo_mov}`,
+            origen: `eliminar_${mov.tipo_mov}`,
+            referenciaId: mov.id,
+          });
+        }
+      };
+
       if (item.tipo_mov === 'gasto_op') {
-        if (item.metodo_pago && item.monto) {
-          const montoReintegrar = Number(item.monto_original) || Number(item.monto);
+        if (item.metodo_pago && (item.monto || item.monto_original)) {
+          const montoReintegrar = item.moneda_original === 'BS'
+            ? Number(item.monto_original || item.monto || 0)
+            : Number(item.monto || item.monto_original || 0);
           await updateDoc(doc(db, 'caja', 'saldos'), {
             [item.metodo_pago]: increment(montoReintegrar),
             updated_at: new Date()
           });
+          await compensarSpreadBorrado(item, 'entrada');
         }
         await deleteDoc(doc(db, 'gastos_operativos', item.id));
       } else if (item.tipo_mov === 'retiro') {
@@ -629,6 +707,7 @@ export default function Movimientos() {
             [cuenta]: increment(montoReintegrar),
             updated_at: new Date()
           });
+          await compensarSpreadBorrado(item, 'entrada');
         }
         await deleteDoc(doc(db, 'gastos_personales', item.id));
       } else if (item.tipo_mov === 'aporte_capital') {
@@ -641,6 +720,7 @@ export default function Movimientos() {
             [cuenta]: increment(-montoReversar),
             updated_at: new Date()
           });
+          await compensarSpreadBorrado(item, 'salida');
         }
         await deleteDoc(doc(db, 'aportes_socios', item.id));
       } else if (item.tipo_mov === 'transferencia') {
@@ -661,6 +741,7 @@ export default function Movimientos() {
             [item.cuenta_destino]: increment(-montoReversar),
             updated_at: new Date()
           });
+          await compensarSpreadBorrado(item, 'salida');
         }
         await deleteDoc(doc(db, 'reembolsos', item.id));
       } else if (item.tipo_mov === 'compra_inventario') {
@@ -672,6 +753,7 @@ export default function Movimientos() {
             [item.metodo_pago]: increment(montoReintegro),
             updated_at: new Date()
           });
+          await compensarSpreadBorrado(item, 'entrada');
         }
         await deleteDoc(doc(db, 'compras_inventario', item.id));
 
@@ -720,14 +802,47 @@ export default function Movimientos() {
           }
         }
       } else if (item.tipo_mov === 'venta') {
-        if (item.metodo_pago && (item.monto || item.monto_original)) {
+        // Rollback seguro por cuenta individual (nunca escribir claves compuestas con coma en caja/saldos)
+        const cajaUpdates = { updated_at: new Date() };
+        let revertidoPorDetalle = false;
+
+        if (item.id_venta_detalle) {
+          try {
+            const vSnap = await getDoc(doc(db, 'ventas', item.id_venta_detalle));
+            if (vSnap.exists() && Array.isArray(vSnap.data().metodos_pago) && vSnap.data().metodos_pago.length > 0) {
+              for (const pago of vSnap.data().metodos_pago) {
+                const cuenta = pago.cuentaKey || pago.metodo;
+                if (!cuenta || cuenta.includes(',')) continue;
+                const cuentaObj = todasCuentas.find(c => c.key === cuenta);
+                const esBs = cuentaObj ? cuentaObj.moneda === 'BS' : pago.moneda === 'BS';
+                const val = esBs ? Number(pago.monto || 0) : Number(pago.montoUSD || pago.monto || 0);
+                if (val > 0) {
+                  cajaUpdates[cuenta] = increment(-val);
+                  revertidoPorDetalle = true;
+                }
+              }
+            }
+          } catch (e) { console.warn('Error leyendo venta detalle para rollback:', e); }
+        }
+
+        if (!revertidoPorDetalle && item.metodo_pago && !String(item.metodo_pago).includes(',') && (item.monto || item.monto_original)) {
           const montoReintegrar = item.moneda_original === 'BS'
             ? Number(item.monto_original || item.monto || 0)
             : Number(item.monto || item.monto_original || 0);
-          await updateDoc(doc(db, 'caja', 'saldos'), {
-            [item.metodo_pago]: increment(-montoReintegrar),
-            updated_at: new Date()
-          });
+          cajaUpdates[item.metodo_pago] = increment(-montoReintegrar);
+          await compensarSpreadBorrado(item, 'salida');
+        }
+
+        if (item.costo_origen === 'cuenta' && item.cuenta_costo && Number(item.costo_usd) > 0) {
+          const cuentaCostoObj = todasCuentas.find(c => c.key === item.cuenta_costo);
+          const costoVal = cuentaCostoObj?.moneda === 'BS' && tasaCambio > 0
+            ? Number(item.costo_usd) * tasaCambio
+            : Number(item.costo_usd);
+          cajaUpdates[item.cuenta_costo] = increment(costoVal);
+        }
+
+        if (Object.keys(cajaUpdates).length > 1) {
+          await updateDoc(doc(db, 'caja', 'saldos'), cajaUpdates);
         }
         if (item.id_venta_detalle) {
           await deleteDoc(doc(db, 'ventas', item.id_venta_detalle));
@@ -1697,13 +1812,22 @@ export default function Movimientos() {
 
                       <td className="px-4 py-3 text-center">
                         {item.tipo_mov !== 'ajuste' && (
-                          <button
-                            onClick={() => setDeleteModal({ open: true, item, processing: false })}
-                            className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                            title="Eliminar movimiento"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
+                          esFechaEnMesCerrado(item.fecha, cierresMensuales) ? (
+                            <span
+                              className="inline-flex items-center justify-center p-1.5 text-slate-300 dark:text-gray-600 cursor-not-allowed"
+                              title="Mes cerrado · No se puede eliminar. Registra cualquier ajuste en el mes en curso."
+                            >
+                              <Lock className="w-4 h-4" />
+                            </span>
+                          ) : (
+                            <button
+                              onClick={() => setDeleteModal({ open: true, item, processing: false })}
+                              className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                              title="Eliminar movimiento"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )
                         )}
                       </td>
                     </tr>

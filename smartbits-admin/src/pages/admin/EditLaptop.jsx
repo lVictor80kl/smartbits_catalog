@@ -69,6 +69,8 @@ export default function EditLaptop() {
   const [movimientosCompraExistentes, setMovimientosCompraExistentes] = useState([]);
   const [forzarCrearSinPrevio, setForzarCrearSinPrevio] = useState(false);
   const [reajusteAplicado, setReajusteAplicado] = useState(false);
+  const [disponibilidadInicial, setDisponibilidadInicial] = useState(null);
+  const [fechaDisponibleExistente, setFechaDisponibleExistente] = useState(null);
   const { todasCuentas, cuentasBS = [], cuentasUSD = [], tasaCambio } = useCuentasCaja();
 
   // Cargar datos actuales del equipo si estamos en modo edición
@@ -183,6 +185,8 @@ export default function EditLaptop() {
             etiqueta_oferta: data.etiqueta_oferta || '',
           });
           setExistingImages(imgs);
+          setDisponibilidadInicial(data.disponibilidad || 'Disponible');
+          setFechaDisponibleExistente(data.fecha_disponible || null);
 
           // Gastos extra registrados vía modal + campos legados del flujo antiguo
           const tieneGastosExtra = Array.isArray(data.gastos_extra) && data.gastos_extra.length > 0;
@@ -470,6 +474,12 @@ export default function EditLaptop() {
         etiqueta_oferta: formData.en_oferta ? (formData.etiqueta_oferta || '') : '',
         costo_total: costoTotal,
         ganancia_estimada: gananciaEstimada,
+        ...(formData.disponibilidad === 'Disponible' &&
+          (!isEditMode || (disponibilidadInicial !== 'Disponible' && !fechaDisponibleExistente))
+            ? { fecha_disponible: new Date().toISOString().split('T')[0] }
+            : fechaDisponibleExistente
+              ? { fecha_disponible: fechaDisponibleExistente }
+              : {}),
       };
 
       let newLaptopDoc = null;

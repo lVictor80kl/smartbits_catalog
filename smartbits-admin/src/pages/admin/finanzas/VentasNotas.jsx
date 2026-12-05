@@ -6,8 +6,10 @@ import { useCuentasCaja, parseDecimalInput } from '../../../utils/useCuentasCaja
 import { calcularResumenVenta } from '../../../utils/resumenVenta';
 import { 
   Search, Download, Edit2, Trash2, Printer, X, Save, AlertTriangle, 
-  Loader2, Plus, CreditCard, User, Laptop, RefreshCw, FileText
+  Loader2, Plus, CreditCard, User, Laptop, RefreshCw, FileText, Lock
 } from 'lucide-react';
+import { esPeriodoCerrado, registrarSpreadBs } from '../../../utils/capitalSocios';
+import { useCierresMensuales } from '../../../utils/useReporteMensualVivo';
 
 const METODOS_PAGO_OPCIONES = [
   { grupo: 'Divisas (USD)', metodos: ['Zelle', 'USDT', 'Efectivo', 'Zinli', 'PayPal', 'Banesco Panamá'] },
@@ -37,6 +39,7 @@ const METODO_TO_CAJA_KEY = {
 export default function VentasNotas() {
   const { corte, loading: loadingCorte } = useCorteContable();
   const { todasCuentas, cuentasUSD, cuentasBS, tasaCambio } = useCuentasCaja();
+  const { cierres: cierresMensuales } = useCierresMensuales();
 
   const [ventas, setVentas] = useState([]);
   const [laptopsDisponibles, setLaptopsDisponibles] = useState([]);
@@ -121,6 +124,10 @@ export default function VentasNotas() {
 
   // --- ABRIR MODAL EDICIÓN CLIENTE / LAPTOP ---
   const openEditCliente = (item) => {
+    if (esFechaEnMesCerrado(item.fecha, cierresMensuales)) {
+      alert('Esta venta pertenece a un mes cerrado y no puede editarse. Registra cualquier ajuste en el mes en curso.');
+      return;
+    }
     let tipoDoc = 'V-';
     let cedula = item.cliente?.cedula || '';
     if (cedula.startsWith('V-') || cedula.startsWith('J-') || cedula.startsWith('E-')) {
@@ -239,6 +246,10 @@ export default function VentasNotas() {
 
   // --- ABRIR MODAL EDICIÓN PAGOS ---
   const openEditPagos = (item) => {
+    if (esPeriodoCerrado(item.fecha, periodosCerradosSet)) {
+      alert('Esta venta pertenece a un mes cerrado y sus pagos no pueden editarse. Registra cualquier ajuste en el mes en curso.');
+      return;
+    }
     const effectiveTasa = parseDecimalInput(item.tasa_cambio) || parseDecimalInput(item.tasa_venta) || parseDecimalInput(tasaCambio) || 1;
     const metodos = JSON.parse(JSON.stringify(item.metodos_pago || []));
 
@@ -332,6 +343,19 @@ export default function VentasNotas() {
 
   const handleSavePagos = async () => {
     const { item, metodosPago, tasaModal } = editPagoModal;
+    if (esPeriodoCerrado(item.fecha, periodosCerradosSet)) {
+      alert('Esta venta pertenece a un mes cerrado y no puede modificarse.');
+      return;
+    }
+    if (!Array.isArray(metodosPago) || metodosPago.length === 0) {
+      alert("Debes registrar al menos un método de pago con cuenta destino.");
+      return;
+    }
+    const sinCuenta = metodosPago.find(p => !p.cuentaKey || !todasCuentas.some(c => c.key === p.cuentaKey));
+    if (sinCuenta) {
+      alert("Cada pago debe tener una cuenta destino válida seleccionada.");
+      return;
+    }
     const tienePagoBs = metodosPago.some(p => p.moneda === 'BS');
     const tasaNum = parseDecimalInput(tasaModal);
 
@@ -398,6 +422,21 @@ export default function VentasNotas() {
         }
       }
       await updateDoc(doc(db, 'caja', 'saldos'), cajaUpdates);
+
+      // Registrar diferencial Bs si los nuevos pagos en Bs difieren de la tasa global vigente
+      for (const pago of metodosLimpios) {
+        if (pago.moneda === 'BS' && pago.monto > 0 && tasaNum > 0 && tasaCambio > 0) {
+          await registrarSpreadBs({
+            montoBs: pago.monto,
+            tasaUsada: tasaNum,
+            tasaGlobal: tasaCambio,
+            direccion: 'entrada',
+            concepto: `Spread edición pago venta ${item.modelo || item.id}`,
+            origen: 'ventas_notas_edit_pago',
+            referenciaId: item.id,
+          });
+        }
+      }
 
       // 4. Actualizar venta
       const costoTotal = item.costo_total || 0;
@@ -492,6 +531,11 @@ export default function VentasNotas() {
   const handleConfirmDelete = async () => {
     const { item } = deleteModal;
     if (!item) return;
+    if (esPeriodoCerrado(item.fecha, periodosCerradosSet)) {
+      alert('Esta venta pertenece a un mes cerrado y no puede eliminarse. Registra cualquier ajuste en el mes en curso.');
+      setDeleteModal({ open: false, item: null, processing: false });
+      return;
+    }
     setDeleteModal(p => ({ ...p, processing: true }));
 
     try {
@@ -511,6 +555,21 @@ export default function VentasNotas() {
       }
 
       await updateDoc(doc(db, 'caja', 'saldos'), cajaUpdates);
+
+      // Registrar diferencial Bs si los nuevos pagos en Bs difieren de la tasa global vigente
+      for (const pago of metodosLimpios) {
+        if (pago.moneda === 'BS' && pago.monto > 0 && tasaNum > 0 && tasaCambio > 0) {
+          await registrarSpreadBs({
+            montoBs: pago.monto,
+            tasaUsada: tasaNum,
+            tasaGlobal: tasaCambio,
+            direccion: 'entrada',
+            concepto: `Spread edición pago venta ${item.modelo || item.id}`,
+            origen: 'ventas_notas_edit_pago',
+            referenciaId: item.id,
+          });
+        }
+      }
 
       if (item.laptopId) {
         try {
@@ -816,36 +875,52 @@ export default function VentasNotas() {
                       {item.ganancia != null ? `+$${Number(item.ganancia).toFixed(2)}` : '—'}
                     </td>
                     <td className="px-5 py-4 text-center">
-                      <div className="flex items-center justify-center gap-1">
-                        <button
-                          onClick={() => handlePrint(item)}
-                          className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors"
-                          title="Imprimir Nota de Entrega"
-                        >
-                          <Printer className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => openEditCliente(item)}
-                          className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
-                          title="Editar Datos de Cliente / Laptop"
-                        >
-                          <Edit2 className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => openEditPagos(item)}
-                          className="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
-                          title="Editar Métodos de Pago"
-                        >
-                          <CreditCard className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => setDeleteModal({ open: true, item, processing: false })}
-                          className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg transition-colors"
-                          title="Borrar Venta"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
+                      {(() => {
+                        const bloqueado = esPeriodoCerrado(item.fecha, periodosCerradosSet);
+                        return (
+                          <div className="flex items-center justify-center gap-1">
+                            <button
+                              onClick={() => handlePrint(item)}
+                              className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors"
+                              title="Imprimir Nota de Entrega"
+                            >
+                              <Printer className="w-4 h-4" />
+                            </button>
+                            {bloqueado ? (
+                              <span
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 dark:bg-gray-800 text-slate-400 text-[11px] font-bold cursor-not-allowed"
+                                title="Mes cerrado · Inmutable. Registra cualquier ajuste en el mes en curso."
+                              >
+                                <Lock className="w-3.5 h-3.5" /> Cerrado
+                              </span>
+                            ) : (
+                              <>
+                                <button
+                                  onClick={() => openEditCliente(item)}
+                                  className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                                  title="Editar Datos de Cliente / Laptop"
+                                >
+                                  <Edit2 className="w-4 h-4" />
+                                </button>
+                                <button
+                                  onClick={() => openEditPagos(item)}
+                                  className="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
+                                  title="Editar Métodos de Pago"
+                                >
+                                  <CreditCard className="w-4 h-4" />
+                                </button>
+                                <button
+                                  onClick={() => setDeleteModal({ open: true, item, processing: false })}
+                                  className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg transition-colors"
+                                  title="Borrar Venta"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </td>
                   </tr>
                 ))}

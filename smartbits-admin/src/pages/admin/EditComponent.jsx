@@ -58,6 +58,8 @@ export default function EditComponent() {
   const [movimientosCompraExistentes, setMovimientosCompraExistentes] = useState([]);
   const [forzarCrearSinPrevio, setForzarCrearSinPrevio] = useState(false);
   const [reajusteAplicado, setReajusteAplicado] = useState(false);
+  const [disponibilidadInicial, setDisponibilidadInicial] = useState(null);
+  const [fechaDisponibleExistente, setFechaDisponibleExistente] = useState(null);
 
   const { todasCuentas, cuentasBS = [], cuentasUSD = [], tasaCambio } = useCuentasCaja();
 
@@ -98,6 +100,8 @@ export default function EditComponent() {
             bluetooth: data.bluetooth || '',
           });
           setExistingImages(imgs);
+          setDisponibilidadInicial(data.disponibilidad || 'Disponible');
+          setFechaDisponibleExistente(data.fecha_disponible || null);
 
           let pagosCargados = [];
           if (data.pagos_compra && Array.isArray(data.pagos_compra) && data.pagos_compra.length > 0) {
@@ -301,6 +305,13 @@ export default function EditComponent() {
         costo_mas_comision: costoTotal,
         costo_total: costoTotal,
         ganancia_estimada: gananciaEstimada,
+        ...(formData.disponibilidad === 'Disponible' &&
+          disponibilidadInicial !== 'Disponible' &&
+          !fechaDisponibleExistente
+            ? { fecha_disponible: new Date().toISOString().split('T')[0] }
+            : fechaDisponibleExistente
+              ? { fecha_disponible: fechaDisponibleExistente }
+              : {}),
         actualizadoEn: serverTimestamp(),
       };
 

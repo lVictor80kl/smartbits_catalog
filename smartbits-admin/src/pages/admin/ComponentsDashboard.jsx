@@ -9,7 +9,7 @@ import {
 import { Link, useSearchParams } from 'react-router-dom';
 import GastosAdicionalesModal from '../../components/GastosAdicionalesModal';
 import OfertaModal from '../../components/OfertaModal';
-import { tieneEnvioPagado, tienePagoExtra } from '../../utils/costos';
+import { tieneEnvioPagado, tienePagoExtra, getCostoTotal } from '../../utils/costos';
 
 export default function ComponentsDashboard() {
   const [components, setComponents] = useState([]);
@@ -144,6 +144,21 @@ export default function ComponentsDashboard() {
 
   const confirmDelete = async () => {
     const ids = showDeleteModal.ids;
+    const estadosActivos = ['Disponible', 'Coming soon'];
+    const bloqueados = components.filter(
+      c => ids.includes(c.id) && estadosActivos.includes(c.disponibilidad) && getCostoTotal(c) > 0
+    );
+    if (bloqueados.length > 0) {
+      const nombres = bloqueados.map(c => `${c.nombre || ''} ($${getCostoTotal(c).toFixed(2)})`.trim()).join(', ');
+      alert(
+        `Eliminación bloqueada para proteger el cuadre contable:\n\n` +
+        `Los siguientes componentes están en inventario activo con costo > $0: ${nombres}.\n\n` +
+        `Para eliminarlos sin descuadrar Activos vs Patrimonio, primero revierte su compra/pagos desde edición o Finanzas (Movimientos) hasta dejar su costo en $0.`
+      );
+      setShowDeleteModal({ show: false, ids: [], names: '' });
+      return;
+    }
+
     setDeletingId(ids.length === 1 ? ids[0] : 'bulk');
     try {
       for (const id of ids) {

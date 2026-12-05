@@ -10,6 +10,10 @@ import {
   getGastosExtraItems, getGastosExtraTotal, getCostoBaseConComision,
 } from '../utils/costos';
 import {
+  registrarSpreadBs,
+  registrarAjustePatrimonio,
+} from '../utils/capitalSocios';
+import {
   X, Truck, PackagePlus, Trash2, Loader2, PlusCircle, CheckCircle2, Banknote,
   Split, Copy, Layers
 } from 'lucide-react';
@@ -171,6 +175,30 @@ export default function GastosAdicionalesModal({
           [form.cuenta_key]: increment(-montoNum),
           updated_at: new Date(),
         });
+
+        if (esBs) {
+          await registrarSpreadBs({
+            montoBs: montoNum,
+            tasaUsada,
+            tasaGlobal: tasaCambio,
+            direccion: 'salida',
+            concepto: `Spread ${tipoLabel} (${form.descripcion.trim()}) — ${nombreEquipo}`,
+            origen: 'gastos_adicionales',
+            referenciaId: movRefId,
+            batch,
+          });
+        }
+      } else if (['Disponible', 'Coming soon'].includes(currentItem?.disponibilidad)) {
+        // Si se capitaliza un gasto marcado como "Stock / Ya en caja" sobre inventario activo,
+        // Activos sube en montoUsd y se registra contrapartida 50/50 para conservar el cuadre $0.00.
+        await registrarAjustePatrimonio({
+          diferenciaUsd: montoUsd,
+          tipo: 'capitalizacion_gasto_stock',
+          concepto: `Capitalización ${tipoLabel} desde stock (${form.descripcion.trim()}) — ${nombreEquipo}`,
+          origen: 'gastos_adicionales',
+          referenciaId: gastoId,
+          batch,
+        });
       }
 
       const nuevoGasto = {
@@ -289,6 +317,30 @@ export default function GastosAdicionalesModal({
             [form.cuenta_key]: increment(-montoOriginalTotal),
             updated_at: new Date(),
           });
+          if (esBs) {
+            await registrarSpreadBs({
+              montoBs: montoOriginalTotal,
+              tasaUsada,
+              tasaGlobal: tasaCambio,
+              direccion: 'salida',
+              concepto: `Spread lote ${tipoLabel} (${form.descripcion.trim()})`,
+              origen: 'gastos_adicionales_lote',
+              batch,
+            });
+          }
+        } else if (yaRegistradoEnCaja) {
+          const totalCapActivos = chunk
+            .filter(it => ['Disponible', 'Coming soon'].includes(it.disponibilidad))
+            .length * montoUsdPorItem;
+          if (totalCapActivos > 0) {
+            await registrarAjustePatrimonio({
+              diferenciaUsd: totalCapActivos,
+              tipo: 'capitalizacion_gasto_stock',
+              concepto: `Capitalización lote ${tipoLabel} desde stock (${form.descripcion.trim()})`,
+              origen: 'gastos_adicionales_lote',
+              batch,
+            });
+          }
         }
 
         await batch.commit();
@@ -320,6 +372,27 @@ export default function GastosAdicionalesModal({
         batch.update(doc(db, 'caja', 'saldos'), {
           [gasto.cuenta_key]: increment(Number(gasto.monto_original) || 0),
           updated_at: new Date(),
+        });
+        if (gasto.moneda_original === 'BS' && Number(gasto.monto_original) > 0 && Number(gasto.tasa_cambio) > 0) {
+          await registrarSpreadBs({
+            montoBs: Number(gasto.monto_original),
+            tasaUsada: Number(gasto.tasa_cambio),
+            tasaGlobal: tasaCambio,
+            direccion: 'entrada',
+            concepto: `Compensación spread al eliminar gasto: ${gasto.descripcion}`,
+            origen: 'eliminar_gasto_adicional',
+            referenciaId: gasto.id,
+            batch,
+          });
+        }
+      } else if (gasto.ya_registrado_en_caja && ['Disponible', 'Coming soon'].includes(currentItem?.disponibilidad)) {
+        await registrarAjustePatrimonio({
+          diferenciaUsd: -(Number(gasto.monto_usd) || 0),
+          tipo: 'reversion_capitalizacion_stock',
+          concepto: `Reversión capitalización stock: ${gasto.descripcion}`,
+          origen: 'eliminar_gasto_adicional',
+          referenciaId: gasto.id,
+          batch,
         });
       }
 

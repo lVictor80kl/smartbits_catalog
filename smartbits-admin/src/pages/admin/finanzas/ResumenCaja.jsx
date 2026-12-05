@@ -5,6 +5,7 @@ import { Wallet, DollarSign, Plus, AlertTriangle, RefreshCw, Settings, X, Save, 
 
 import { CUENTAS_FIJAS, parseDecimalInput } from '../../../utils/useCuentasCaja';
 import { normalizarTasas, resolverTasaCalculo } from '../../../utils/tasasCambio';
+import { actualizarTasaConRevaluacion } from '../../../utils/capitalSocios';
 import TasasCambioModal from '../../../components/TasasCambioModal';
 
 const EXCLUIR_KEYS = ['tasa_cambio', 'updated_at', 'caja_envios', 'ventas_no_asignadas', '_cuentas_dinamicas', '_nombres_personalizados'];
@@ -17,7 +18,7 @@ export default function ResumenCaja() {
   // Modal: Nueva Cuenta
   const [modalNueva, setModalNueva] = useState({ open: false, nombre: '', moneda: 'USD' });
   // Modal: Ajuste Manual
-  const [modalAjuste, setModalAjuste] = useState({ open: false, cuentaKey: '', cuentaLabel: '', saldoActual: 0, nuevoSaldo: '', ajustador: '', motivo: '', saving: false });
+  const [modalAjuste, setModalAjuste] = useState({ open: false, cuentaKey: '', cuentaLabel: '', moneda: 'USD', saldoActual: 0, nuevoSaldo: '', ajustador: '', motivo: '', saving: false });
 
   // Cuentas dinamicas creadas por el usuario (guardadas como metadata en saldos._cuentas_dinamicas)
   const [cuentasDinamicas, setCuentasDinamicas] = useState([]);
@@ -78,7 +79,11 @@ export default function ResumenCaja() {
   // -------- Handlers --------
   const handleTasa = async (valor) => {
     try {
-      await updateDoc(doc(db, 'caja', 'saldos'), { tasa_cambio: Number(valor) || 0, updated_at: new Date() });
+      await actualizarTasaConRevaluacion({
+        nuevaTasa: Number(valor) || 0,
+        origen: 'resumen_caja',
+        nota: 'Revaluación automática Bs desde Resumen de Caja',
+      });
     } catch (e) { console.error(e); }
   };
 
@@ -97,20 +102,26 @@ export default function ResumenCaja() {
     } catch (e) { alert('Error: ' + e.message); }
   };
 
-  const abrirAjuste = (cuentaKey, cuentaLabel) => {
+  const abrirAjuste = (cuentaKey, cuentaLabel, moneda = 'USD') => {
     const saldoActual = Number(saldos[cuentaKey]) || 0;
-    setModalAjuste({ open: true, cuentaKey, cuentaLabel, saldoActual, nuevoSaldo: saldoActual.toString(), ajustador: '', motivo: '', saving: false });
+    setModalAjuste({ open: true, cuentaKey, cuentaLabel, moneda, saldoActual, nuevoSaldo: saldoActual.toString(), ajustador: '', motivo: '', saving: false });
   };
 
   const confirmarAjuste = async () => {
-    const { cuentaKey, cuentaLabel, saldoActual, nuevoSaldo, ajustador, motivo } = modalAjuste;
+    const { cuentaKey, cuentaLabel, moneda, saldoActual, nuevoSaldo, ajustador, motivo } = modalAjuste;
     if (!ajustador) return alert('Selecciona quien realiza el ajuste.');
     if (!motivo.trim()) return alert('El motivo del ajuste es obligatorio.');
     const nuevoNum = Number(nuevoSaldo);
     if (isNaN(nuevoNum)) return alert('Ingresa un monto valido.');
 
+    const esBs = moneda === 'BS';
+    if (esBs && !(tasaCambio > 0)) {
+      return alert('No hay una tasa de cambio válida para convertir este ajuste en Bs a USD.');
+    }
+
     setModalAjuste(p => ({ ...p, saving: true }));
     const diferencia = nuevoNum - saldoActual;
+    const diferenciaUsd = esBs ? diferencia / tasaCambio : diferencia;
 
     try {
       // 1. Actualizar saldo en caja
@@ -118,19 +129,23 @@ export default function ResumenCaja() {
         [cuentaKey]: nuevoNum,
         updated_at: new Date()
       });
-      // 2. Guardar en historial de auditoria
+      // 2. Guardar en historial de auditoria (con impacto 50/50 en patrimonio)
       await addDoc(collection(db, 'auditoria_caja'), {
         cuenta_key: cuentaKey,
         cuenta_label: cuentaLabel,
+        moneda: esBs ? 'BS' : 'USD',
+        tasa_cambio: esBs ? tasaCambio : 1,
         saldo_anterior: saldoActual,
         saldo_nuevo: nuevoNum,
         diferencia,
+        diferencia_usd: diferenciaUsd,
+        imputar_patrimonio: true,
         ajustador,
-        motivo,
+        motivo: motivo.trim(),
         fecha: serverTimestamp()
       });
-      setModalAjuste({ open: false, cuentaKey: '', cuentaLabel: '', saldoActual: 0, nuevoSaldo: '', ajustador: '', motivo: '', saving: false });
-      alert('Ajuste registrado en el historial de auditoria.');
+      setModalAjuste({ open: false, cuentaKey: '', cuentaLabel: '', moneda: 'USD', saldoActual: 0, nuevoSaldo: '', ajustador: '', motivo: '', saving: false });
+      alert('Ajuste registrado en auditoría e imputado 50/50 al patrimonio.');
     } catch (e) {
       console.error(e);
       alert('Error: ' + e.message);
@@ -170,7 +185,7 @@ export default function ResumenCaja() {
             {fmt(saldo, moneda)}
           </span>
           <button
-            onClick={() => abrirAjuste(cuenta.key, cuenta.label)}
+            onClick={() => abrirAjuste(cuenta.key, cuenta.label, moneda)}
             title="Ajuste manual auditado"
             className="p-1.5 text-gray-300 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors opacity-0 group-hover:opacity-100"
           >
@@ -357,7 +372,10 @@ export default function ResumenCaja() {
 
               <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 mb-5 text-sm text-amber-800 flex gap-2">
                 <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-                Este ajuste quedara registrado en el historial de auditoria con tu nombre, la diferencia y el motivo. Solo usar para corregir descuadres reales.
+                <span>
+                  La diferencia se convertirá a USD y se imputará <strong>50/50</strong> al capital de Ysmael y Víctor.{' '}
+                  <strong>Si conoces el motivo, regístralo en Movimientos.</strong>
+                </span>
               </div>
 
               <div className="space-y-4">

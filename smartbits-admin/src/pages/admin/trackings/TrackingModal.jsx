@@ -13,6 +13,7 @@ import {
 } from '../../../utils/couriers';
 import { useCuentasCaja } from '../../../utils/useCuentasCaja';
 import { getGastosExtraItems, getCostoBaseConComision } from '../../../utils/costos';
+import { registrarSpreadBs } from '../../../utils/capitalSocios';
 import TasasChipsSelector from '../../../components/TasasChipsSelector';
 
 export default function TrackingModal({ isOpen, onClose, trackingToEdit, initialData, onSaved }) {
@@ -303,42 +304,100 @@ export default function TrackingModal({ isOpen, onClose, trackingToEdit, initial
         // Descontar saldo de la cuenta de caja
         batch.update(doc(db, 'caja', 'saldos'), {
           [formData.flete_cuenta]: increment(-fleteMontoNum),
+          updated_at: new Date(),
         });
 
-        // Si hay laptops en los ítems, distribuir proporcionalmente el flete en sus gastos_extra
-        const laptopsInPackage = formData.items.filter(i => i.tipo === 'laptop');
-        if (laptopsInPackage.length > 0) {
-          const costoPorLaptopUsd = Math.round((fleteCalculadoUsd / laptopsInPackage.length) * 100) / 100;
-          
-          for (const lapItem of laptopsInPackage) {
-            const laptopRef = doc(db, 'laptops', lapItem.id);
-            const laptopData = laptopsList.find(l => l.id === lapItem.id);
-            if (laptopData) {
-              const gastosPrevios = getGastosExtraItems(laptopData);
-              const nuevoGasto = {
-                id: gastoId,
-                tipo: 'envio',
-                descripcion: `Flete ${courierLabel}`,
-                monto_original: Math.round((fleteMontoNum / laptopsInPackage.length) * 100) / 100,
-                moneda_original: esBsFlete ? 'BS' : 'USD',
-                tasa_cambio: esBsFlete ? tasaFleteUsada : 1,
-                monto_usd: costoPorLaptopUsd,
-                cuenta_key: formData.flete_cuenta,
-                fecha: new Date().toISOString().split('T')[0],
-              };
-              const nuevosGastos = [...gastosPrevios, nuevoGasto];
-              const totalExtraNuevo = nuevosGastos.reduce((acc, g) => acc + (Number(g.monto_usd) || 0), 0);
-              const costoBaseConComision = getCostoBaseConComision(laptopData);
-              const nuevoCostoTotal = Math.round((costoBaseConComision + totalExtraNuevo) * 100) / 100;
+        if (esBsFlete) {
+          await registrarSpreadBs({
+            montoBs: fleteMontoNum,
+            tasaUsada: tasaFleteUsada,
+            tasaGlobal: tasaCambio,
+            direccion: 'salida',
+            concepto: `Spread flete ${courierLabel}`,
+            origen: 'tracking_flete',
+            referenciaId: savedDocId,
+            batch,
+          });
+        }
 
-              batch.update(laptopRef, {
-                gastos_extra: nuevosGastos,
-                gastos_extra_total_usd: totalExtraNuevo,
-                costo_total: nuevoCostoTotal,
-                actualizadoEn: serverTimestamp(),
-              });
+        // Distribuir el flete entre laptops y componentes ACTIVOS (Disponible / Coming soon),
+        // asignando el residuo de centavos al último ítem para no perder ni $0.01.
+        // Si no hay ítems activos en el paquete, imputar el flete a gastos_operativos (50/50).
+        const estadosActivos = ['Disponible', 'Coming soon'];
+        const itemsActivosParaFlete = formData.items
+          .map(i => {
+            if (i.tipo === 'laptop') {
+              const data = laptopsList.find(l => l.id === i.id);
+              if (data && estadosActivos.includes(data.disponibilidad)) {
+                return { col: 'laptops', id: i.id, data };
+              }
+            } else if (i.tipo === 'componente') {
+              const data = componentesList.find(c => c.id === i.id);
+              if (data && estadosActivos.includes(data.disponibilidad)) {
+                return { col: 'componentes', id: i.id, data };
+              }
             }
-          }
+            return null;
+          })
+          .filter(Boolean);
+
+        if (itemsActivosParaFlete.length > 0) {
+          const n = itemsActivosParaFlete.length;
+          const basePorItemUsd = Math.floor((fleteCalculadoUsd / n) * 100) / 100;
+          const basePorItemOrig = Math.floor((fleteMontoNum / n) * 100) / 100;
+
+          itemsActivosParaFlete.forEach((target, idx) => {
+            const esUltimo = idx === n - 1;
+            const costoItemUsd = esUltimo
+              ? Math.round((fleteCalculadoUsd - basePorItemUsd * (n - 1)) * 100) / 100
+              : basePorItemUsd;
+            const costoItemOrig = esUltimo
+              ? Math.round((fleteMontoNum - basePorItemOrig * (n - 1)) * 100) / 100
+              : basePorItemOrig;
+
+            const itemRef = doc(db, target.col, target.id);
+            const gastosPrevios = getGastosExtraItems(target.data);
+            const nuevoGasto = {
+              id: gastoId,
+              movimiento_id: movRef.id,
+              tipo: 'envio',
+              descripcion: `Flete ${courierLabel}`,
+              monto_original: costoItemOrig,
+              moneda_original: esBsFlete ? 'BS' : 'USD',
+              tasa_cambio: esBsFlete ? tasaFleteUsada : 1,
+              monto_usd: costoItemUsd,
+              cuenta_key: formData.flete_cuenta,
+              fecha: new Date().toISOString().split('T')[0],
+            };
+            const nuevosGastos = [...gastosPrevios, nuevoGasto];
+            const totalExtraNuevo = Math.round(
+              nuevosGastos.reduce((acc, g) => acc + (Number(g.monto_usd) || 0), 0) * 100
+            ) / 100;
+            const costoBaseConComision = getCostoBaseConComision(target.data);
+            const nuevoCostoTotal = Math.round((costoBaseConComision + totalExtraNuevo) * 100) / 100;
+
+            batch.update(itemRef, {
+              gastos_extra: nuevosGastos,
+              gastos_extra_total_usd: totalExtraNuevo,
+              costo_total: nuevoCostoTotal,
+              actualizadoEn: serverTimestamp(),
+            });
+          });
+        } else {
+          // Paquete sin equipos activos en inventario (ej. repuestos libres o equipos ya vendidos):
+          // registrar como gasto operativo para mantener Activos = Patrimonio en $0.00.
+          const gastoOpRef = doc(collection(db, 'gastos_operativos'));
+          batch.set(gastoOpRef, {
+            categoria: 'envios',
+            concepto: `Flete ${courierLabel} — [${nombresItems}]`,
+            tracking_id: savedDocId,
+            monto: fleteCalculadoUsd,
+            monto_original: fleteMontoNum,
+            moneda_original: esBsFlete ? 'BS' : 'USD',
+            tasa_cambio: esBsFlete ? tasaFleteUsada : 1,
+            metodo_pago: formData.flete_cuenta,
+            fecha: serverTimestamp(),
+          });
         }
 
         await batch.commit();

@@ -7,10 +7,13 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
-import { collection, query, where, onSnapshot, doc, getDoc, updateDoc } from 'firebase/firestore';
+import { collection, query, where, onSnapshot, doc, getDoc } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { fetchTasasVenezolanas } from '../../services/tasasCambioService';
 import { normalizarTasas, esTasaAceptable } from '../../utils/tasasCambio';
+import { useCorteContable } from '../../utils/useCorteContable';
+import { ejecutarAutoCierresPendientes } from '../../utils/autoCierreMensual';
+import { actualizarTasaConRevaluacion } from '../../utils/capitalSocios';
 
 export default function AdminLayout() {
   const location = useLocation();
@@ -19,6 +22,14 @@ export default function AdminLayout() {
   const { isDark, toggleTheme } = useTheme();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [pendientesEbay, setPendientesEbay] = useState(0);
+  const { corte, loading: loadingCorte } = useCorteContable();
+
+  // Auto-cierre mensual silencioso e idempotente a partir del día 1 de cada mes
+  // (protegido por corte.cierre_automatico_activo === true)
+  useEffect(() => {
+    if (loadingCorte || !corte?.activo) return;
+    ejecutarAutoCierresPendientes({ db, corte });
+  }, [corte, loadingCorte]);
 
   // Auto-actualizar tasas de cambio en vivo cada vez que se abre el panel de administración
   // (a no ser que esté seleccionada la tasa personalizada como activa)
@@ -64,20 +75,23 @@ export default function AdminLayout() {
         };
 
         const nuevaTasaEfectiva = cleanTasas[predeterminada];
-        const payload = {
+        const extraPayload = {
           tasas: cleanTasas,
-          updated_at: new Date()
         };
 
         // Nunca se guarda una tasa inválida: si la API devuelve basura se
         // conserva la última tasa válida que ya tenía el sistema.
-        if (esTasaAceptable(nuevaTasaEfectiva)) {
-          payload.tasa_cambio = nuevaTasaEfectiva;
-        } else {
+        const tasaParaAplicar = esTasaAceptable(nuevaTasaEfectiva) ? nuevaTasaEfectiva : null;
+        if (!tasaParaAplicar) {
           console.warn('[Tasas Admin] Tasa activa inválida; se conserva la tasa anterior.');
         }
 
-        await updateDoc(doc(db, 'caja', 'saldos'), payload);
+        await actualizarTasaConRevaluacion({
+          nuevaTasa: tasaParaAplicar,
+          extraPayload,
+          origen: 'auto_sync_admin',
+          nota: `Revaluación automática Bs por sincronización (${predeterminada})`,
+        });
         console.log(`[Tasas Admin] Tasa ${predeterminada} actualizada automáticamente a: Bs ${nuevaTasaEfectiva}`);
       } catch (err) {
         console.warn('[Tasas Admin] No se pudo auto-actualizar tasas al iniciar:', err.message);

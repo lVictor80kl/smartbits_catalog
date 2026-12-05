@@ -15,6 +15,14 @@ import { CUENTAS_FIJAS, parseDecimalInput } from '../../../utils/useCuentasCaja'
 import { parseTasaInput, formatearDecimalInput } from '../../../utils/numeros';
 import { normalizarTasas, resolverTasaCalculo } from '../../../utils/tasasCambio';
 import { resolverComisionCuenta } from '../../../utils/bancos';
+import {
+  calcularCapitalSocios,
+  calcularConciliacion,
+  getUltimoCierre,
+  getInicioPeriodoAbierto,
+  actualizarTasaConRevaluacion,
+  registrarSpreadBs,
+} from '../../../utils/capitalSocios';
 import TasasCambioModal from '../../../components/TasasCambioModal';
 import TasasChipsSelector from '../../../components/TasasChipsSelector';
 
@@ -31,6 +39,10 @@ export default function PanelPrincipal({ onNavigateTab }) {
   const [ingresos, setIngresos] = useState([]);
   const [transferencias, setTransferencias] = useState([]);
   const [aportesSocios, setAportesSocios] = useState([]);
+  const [reembolsos, setReembolsos] = useState([]);
+  const [revaluaciones, setRevaluaciones] = useState([]);
+  const [ajustesCaja, setAjustesCaja] = useState([]);
+  const [cierresHistorial, setCierresHistorial] = useState([]);
   const [loadingData, setLoadingData] = useState(true);
 
   // Modales de acciones rápidas
@@ -41,7 +53,10 @@ export default function PanelPrincipal({ onNavigateTab }) {
     open: false, cuenta_origen: 'binance', cuenta_destino: 'efectivo', 
     monto_origen: '', monto_destino: '', tasa_cambio: '', concepto: '', saving: false 
   });
-  const [modalVenta, setModalVenta] = useState({ open: false, concepto: '', monto: '', metodo_pago: 'efectivo', tasa: '', costo: '', saving: false });
+  const [modalVenta, setModalVenta] = useState({
+    open: false, concepto: '', monto: '', metodo_pago: 'efectivo', tasa: '', costo: '',
+    costo_origen: 'cuenta', cuenta_costo: 'efectivo', saving: false
+  });
   
   // Modal unificado de gestión de cuenta (Renombrar, Ajustar Saldo, Comisión, Borrar)
   const [modalGestionCuenta, setModalGestionCuenta] = useState({
@@ -92,43 +107,51 @@ export default function PanelPrincipal({ onNavigateTab }) {
     const unsubComp = onSnapshot(collection(db, 'componentes'), snap => {
       setComponentes(snap.docs.map(d => d.data()));
     });
+    const unsubCierres = onSnapshot(collection(db, 'cierres_mensuales'), snap => {
+      setCierresHistorial(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+    });
 
     return () => {
       unsubCaja();
       unsubLaptops();
       unsubComp();
+      unsubCierres();
     };
   }, []);
 
-  // Escuchar movimientos posteriores a la fecha del corte
+  const ultimoCierre = getUltimoCierre(cierresHistorial);
+  const inicioPeriodoAbierto = getInicioPeriodoAbierto(corte, ultimoCierre);
+  const inicioPeriodoMs = inicioPeriodoAbierto ? inicioPeriodoAbierto.getTime() : null;
+
+  // Escuchar movimientos del período abierto (desde último cierre unificado o fecha_corte)
   useEffect(() => {
-    if (!corte?.fecha_corte) {
+    if (!inicioPeriodoMs) {
       setLoadingData(false);
       return;
     }
 
-    const fechaCorte = corte.fecha_corte_js || (corte.fecha_corte ? corte.fecha_corte.toDate() : new Date(0));
+    const fechaInicio = new Date(inicioPeriodoMs);
 
-    // Gastos Operativos post-corte
-    const qGastosOp = query(collection(db, 'gastos_operativos'), where('fecha', '>=', fechaCorte), orderBy('fecha', 'desc'));
+    // Gastos Operativos
+    const qGastosOp = query(collection(db, 'gastos_operativos'), where('fecha', '>=', fechaInicio), orderBy('fecha', 'desc'));
     const unsubOp = onSnapshot(qGastosOp, snap => {
       setGastosOp(snap.docs.map(d => ({ id: d.id, tipo_mov: 'gasto_op', ...d.data() })));
     }, err => console.error("Error gastos op:", err));
 
-    // Gastos Personales (Retiros) post-corte
-    const qGastosPers = query(collection(db, 'gastos_personales'), where('fecha', '>=', fechaCorte), orderBy('fecha', 'desc'));
+    // Gastos Personales (Retiros)
+    const qGastosPers = query(collection(db, 'gastos_personales'), where('fecha', '>=', fechaInicio), orderBy('fecha', 'desc'));
     const unsubPers = onSnapshot(qGastosPers, snap => {
       setGastosPers(snap.docs.map(d => ({ id: d.id, tipo_mov: 'retiro', ...d.data() })));
     }, err => console.error("Error retiros:", err));
 
-    // Ingresos por Ventas post-corte
-    const qIngresos = query(collection(db, 'historico_ingresos'), where('fecha', '>=', fechaCorte), orderBy('fecha', 'desc'));
+    // Ingresos por Ventas
+    const qIngresos = query(collection(db, 'historico_ingresos'), where('fecha', '>=', fechaInicio), orderBy('fecha', 'desc'));
     const unsubIng = onSnapshot(qIngresos, snap => {
       setIngresos(snap.docs.map(d => ({ id: d.id, tipo_mov: 'venta', ...d.data() })));
     }, err => console.error("Error ingresos:", err));
 
-    // Transferencias internas post-corte
-    const qTrans = query(collection(db, 'transferencias_internas'), where('fecha', '>=', fechaCorte), orderBy('fecha', 'desc'));
+    // Transferencias internas
+    const qTrans = query(collection(db, 'transferencias_internas'), where('fecha', '>=', fechaInicio), orderBy('fecha', 'desc'));
     const unsubTrans = onSnapshot(qTrans, snap => {
       setTransferencias(snap.docs.map(d => ({ id: d.id, tipo_mov: 'transferencia', ...d.data() })));
       setLoadingData(false);
@@ -137,11 +160,29 @@ export default function PanelPrincipal({ onNavigateTab }) {
       setLoadingData(false);
     });
 
-    // Aportes de Socios post-corte
-    const qAportes = query(collection(db, 'aportes_socios'), where('fecha', '>=', fechaCorte), orderBy('fecha', 'desc'));
+    // Aportes de Socios
+    const qAportes = query(collection(db, 'aportes_socios'), where('fecha', '>=', fechaInicio), orderBy('fecha', 'desc'));
     const unsubAportes = onSnapshot(qAportes, snap => {
       setAportesSocios(snap.docs.map(d => ({ id: d.id, tipo_mov: 'aporte_capital', ...d.data() })));
     }, err => console.error("Error aportes:", err));
+
+    // Reembolsos (50/50 al patrimonio)
+    const qReemb = query(collection(db, 'reembolsos'), where('fecha', '>=', fechaInicio), orderBy('fecha', 'desc'));
+    const unsubReemb = onSnapshot(qReemb, snap => {
+      setReembolsos(snap.docs.map(d => ({ id: d.id, tipo_mov: 'reembolso', ...d.data() })));
+    }, err => console.error("Error reembolsos:", err));
+
+    // Revaluaciones cambiarias y spreads Bs
+    const qReval = query(collection(db, 'revaluaciones_cambiarias'), where('fecha', '>=', fechaInicio), orderBy('fecha', 'desc'));
+    const unsubReval = onSnapshot(qReval, snap => {
+      setRevaluaciones(snap.docs.map(d => ({ id: d.id, tipo_mov: 'revaluacion', ...d.data() })));
+    }, err => console.error("Error revaluaciones:", err));
+
+    // Ajustes manuales de caja
+    const qAjustes = query(collection(db, 'auditoria_caja'), where('fecha', '>=', fechaInicio), orderBy('fecha', 'desc'));
+    const unsubAjustes = onSnapshot(qAjustes, snap => {
+      setAjustesCaja(snap.docs.map(d => ({ id: d.id, tipo_mov: 'ajuste_caja', ...d.data() })));
+    }, err => console.error("Error ajustes caja:", err));
 
     return () => {
       unsubOp();
@@ -149,8 +190,11 @@ export default function PanelPrincipal({ onNavigateTab }) {
       unsubIng();
       unsubTrans();
       unsubAportes();
+      unsubReemb();
+      unsubReval();
+      unsubAjustes();
     };
-  }, [corte]);
+  }, [inicioPeriodoMs]);
 
   const fmt = (v, moneda = 'USD') => moneda === 'USD'
     ? `$${Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -307,27 +351,52 @@ export default function PanelPrincipal({ onNavigateTab }) {
     }
   });
 
-  // 3. Utilidades y Capitales post-corte
-  const gananciaVentasPostCorte = ingresos.reduce((acc, i) => acc + (Number(i.ganancia) || 0), 0);
-  const gastosOpPostCorte = gastosOp.reduce((acc, g) => acc + (Number(g.monto) || 0), 0);
-  const diferencialesPostCorte = transferencias.reduce((acc, t) => acc + (Number(t.diferencial_usd) || 0), 0);
-  const utilidadNetaPostCorte = gananciaVentasPostCorte - gastosOpPostCorte + diferencialesPostCorte;
-  const mitadUtilidad = utilidadNetaPostCorte / 2;
-  const mitadUtilidadOperativa = (gananciaVentasPostCorte - gastosOpPostCorte) / 2;
-  const mitadDiferencial = diferencialesPostCorte / 2;
+  // 3. Utilidades y Capitales con motor unificado (capitalSocios.js)
+  const capCalculado = calcularCapitalSocios({
+    corte,
+    cierreBase: ultimoCierre,
+    ingresos,
+    reembolsos,
+    gastosOp,
+    transferencias,
+    revaluaciones,
+    ajustesCaja,
+    aportes: aportesSocios,
+    retiros: gastosPers,
+  });
 
-  const retirosYsmael = gastosPers.filter(g => g.socio === 'ysmael').reduce((acc, g) => acc + (Number(g.monto) || 0), 0);
-  const retirosVictor = gastosPers.filter(g => g.socio === 'victor').reduce((acc, g) => acc + (Number(g.monto) || 0), 0);
+  const {
+    usaCierreBase,
+    capitalBaseYsmael,
+    capitalBaseVictor,
+    gananciaVentas: gananciaVentasPeriodo,
+    totalReembolsos: reembolsosPeriodo,
+    totalGastosOp: gastosOpPeriodo,
+    totalDiferenciales: diferencialesPeriodo,
+    totalRevaluaciones: revaluacionesPeriodo,
+    totalAjustesCaja: ajustesCajaPeriodo,
+    retirosYsmael,
+    retirosVictor,
+    aportesYsmael,
+    aportesVictor,
+    capitalActualYsmael,
+    capitalActualVictor,
+    capitalTotalSocios,
+  } = capCalculado;
 
-  const aportesYsmael = aportesSocios.filter(a => a.socio === 'ysmael').reduce((acc, a) => acc + (Number(a.monto) || 0), 0);
-  const aportesVictor = aportesSocios.filter(a => a.socio === 'victor').reduce((acc, a) => acc + (Number(a.monto) || 0), 0);
+  const conciliacion = calcularConciliacion({
+    totalCajaGlobal,
+    totalInventarioActivo,
+    capitalActualYsmael,
+    capitalActualVictor,
+  });
 
-  const capInicialYsmael = Number(corte?.capital_inicial_ysmael) || 0;
-  const capInicialVictor = Number(corte?.capital_inicial_victor) || 0;
-
-  const capitalActualYsmael = capInicialYsmael + aportesYsmael + mitadUtilidad - retirosYsmael;
-  const capitalActualVictor = capInicialVictor + aportesVictor + mitadUtilidad - retirosVictor;
-  const capitalTotalSocios = capitalActualYsmael + capitalActualVictor;
+  const mitadGananciaVentas = gananciaVentasPeriodo / 2;
+  const mitadReembolsos = reembolsosPeriodo / 2;
+  const mitadGastosOp = gastosOpPeriodo / 2;
+  const mitadDiferencial = diferencialesPeriodo / 2;
+  const mitadRevaluacion = revaluacionesPeriodo / 2;
+  const mitadAjustesCaja = ajustesCajaPeriodo / 2;
 
   // 4. Últimos Movimientos Combinados
   const todosMovimientos = [
@@ -358,7 +427,7 @@ export default function PanelPrincipal({ onNavigateTab }) {
 
     setModalGasto(p => ({ ...p, saving: true }));
     try {
-      await addDoc(collection(db, 'gastos_operativos'), {
+      const gastoRef = await addDoc(collection(db, 'gastos_operativos'), {
         categoria: modalGasto.categoria,
         concepto: modalGasto.concepto,
         monto: montoUsd,
@@ -376,6 +445,18 @@ export default function PanelPrincipal({ onNavigateTab }) {
         });
       }
 
+      if (esBs) {
+        await registrarSpreadBs({
+          montoBs: montoNum,
+          tasaUsada,
+          tasaGlobal: tasaCambio,
+          direccion: 'salida',
+          concepto: `Spread gasto operativo: ${modalGasto.concepto}`,
+          origen: 'panel_gasto_op',
+          referenciaId: gastoRef.id,
+        });
+      }
+
       setModalGasto({ open: false, categoria: 'publicidad', concepto: '', monto: '', metodo_pago: 'efectivo', tasa: '', saving: false });
       alert("✅ Gasto operativo registrado correctamente.");
     } catch (err) {
@@ -389,6 +470,7 @@ export default function PanelPrincipal({ onNavigateTab }) {
   const handleGuardarVenta = async (e) => {
     e.preventDefault();
     if (!modalVenta.monto || !modalVenta.concepto) return alert("Completa los campos de concepto y monto.");
+    if (!modalVenta.metodo_pago) return alert("Selecciona una cuenta destino para el cobro.");
     const montoNum = Number(modalVenta.monto);
     if (isNaN(montoNum) || montoNum <= 0) return alert("Monto inválido.");
 
@@ -397,15 +479,39 @@ export default function PanelPrincipal({ onNavigateTab }) {
     const tasaUsada = esBs ? (parseTasaInput(modalVenta.tasa) || tasaCambio) : 1;
     const montoUsd = esBs ? montoNum / tasaUsada : montoNum;
     const costoUsd = Math.max(Number(modalVenta.costo) || 0, 0);
-    const ganancia = montoUsd - costoUsd;
+
+    // Regla 4: Si costo > 0, exigir cuenta de salida (con descuento en caja) o marcar ya registrado previamente
+    const costoDescuentaCaja = costoUsd > 0 && modalVenta.costo_origen === 'cuenta';
+    if (costoDescuentaCaja && !modalVenta.cuenta_costo) {
+      return alert("Selecciona la cuenta de caja de donde sale el costo de esta venta.");
+    }
+    const cuentaCostoObj = costoDescuentaCaja
+      ? todasCuentas.find(c => c.key === modalVenta.cuenta_costo)
+      : null;
+    const costoEsBs = cuentaCostoObj?.moneda === 'BS';
+    if (costoDescuentaCaja && costoEsBs && !(tasaCambio > 0)) {
+      return alert("Se requiere una tasa de cambio válida para descontar el costo de una cuenta en Bs.");
+    }
+
+    // Si el costo ya se registró antes como gasto/compra, el cobro entra 100% al patrimonio sin doble descuento
+    const ganancia = costoDescuentaCaja ? (montoUsd - costoUsd) : montoUsd;
 
     setModalVenta(p => ({ ...p, saving: true }));
     try {
-      // 1. Sumar el dinero real a la cuenta de caja
-      await updateDoc(doc(db, 'caja', 'saldos'), {
+      // 1. Actualizar caja: sumar cobro y, si aplica, descontar costo de su cuenta
+      const cajaUpdates = {
         [modalVenta.metodo_pago]: increment(montoNum),
-        updated_at: new Date()
-      });
+        updated_at: new Date(),
+      };
+      if (costoDescuentaCaja) {
+        const montoCostoCuenta = costoEsBs ? (costoUsd * tasaCambio) : costoUsd;
+        if (modalVenta.cuenta_costo === modalVenta.metodo_pago) {
+          cajaUpdates[modalVenta.metodo_pago] = increment(montoNum - montoCostoCuenta);
+        } else {
+          cajaUpdates[modalVenta.cuenta_costo] = increment(-montoCostoCuenta);
+        }
+      }
+      await updateDoc(doc(db, 'caja', 'saldos'), cajaUpdates);
 
       // 2. Registrar ingreso en historico_ingresos
       let idVentaDetalle = null;
@@ -414,9 +520,11 @@ export default function PanelPrincipal({ onNavigateTab }) {
           fecha: serverTimestamp(),
           modelo: modalVenta.concepto,
           cliente: 'Venta rápida',
-          metodos_pago: [{ metodo: modalVenta.metodo_pago, montoUSD: montoUsd }],
+          metodos_pago: [{ metodo: modalVenta.metodo_pago, cuentaKey: modalVenta.metodo_pago, montoUSD: montoUsd }],
           precio_venta_usd: montoUsd,
           costo_total: costoUsd,
+          costo_origen: modalVenta.costo_origen,
+          cuenta_costo: costoDescuentaCaja ? modalVenta.cuenta_costo : null,
           ganancia,
           tasa_venta: esBs ? tasaUsada : null,
           descripcion: modalVenta.concepto,
@@ -425,7 +533,7 @@ export default function PanelPrincipal({ onNavigateTab }) {
         idVentaDetalle = ventaDetalle.id;
       }
 
-      await addDoc(collection(db, 'historico_ingresos'), {
+      const ingRef = await addDoc(collection(db, 'historico_ingresos'), {
         fecha: serverTimestamp(),
         concepto: modalVenta.concepto,
         monto: montoUsd,
@@ -434,12 +542,29 @@ export default function PanelPrincipal({ onNavigateTab }) {
         tasa_cambio: esBs ? tasaUsada : null,
         ganancia,
         costo_usd: costoUsd,
+        costo_origen: costoUsd > 0 ? modalVenta.costo_origen : null,
+        cuenta_costo: costoDescuentaCaja ? modalVenta.cuenta_costo : null,
         id_venta_detalle: idVentaDetalle,
         metodo_pago: modalVenta.metodo_pago,
         tipo: 'venta_rapida'
       });
 
-      setModalVenta({ open: false, concepto: '', monto: '', metodo_pago: 'efectivo', tasa: '', costo: '', saving: false });
+      if (esBs) {
+        await registrarSpreadBs({
+          montoBs: montoNum,
+          tasaUsada,
+          tasaGlobal: tasaCambio,
+          direccion: 'entrada',
+          concepto: `Spread venta rápida: ${modalVenta.concepto}`,
+          origen: 'panel_venta_rapida',
+          referenciaId: ingRef.id,
+        });
+      }
+
+      setModalVenta({
+        open: false, concepto: '', monto: '', metodo_pago: 'efectivo', tasa: '', costo: '',
+        costo_origen: 'cuenta', cuenta_costo: 'efectivo', saving: false
+      });
       alert("✅ Venta registrada en caja e historial.");
     } catch (err) {
       console.error(err);
@@ -462,7 +587,7 @@ export default function PanelPrincipal({ onNavigateTab }) {
 
     setModalRetiro(p => ({ ...p, saving: true }));
     try {
-      await addDoc(collection(db, 'gastos_personales'), {
+      const retiroRef = await addDoc(collection(db, 'gastos_personales'), {
         socio: modalRetiro.socio,
         concepto: modalRetiro.concepto,
         monto: montoUsd,
@@ -479,6 +604,18 @@ export default function PanelPrincipal({ onNavigateTab }) {
         await updateDoc(doc(db, 'caja', 'saldos'), {
           [modalRetiro.cuenta_salida]: increment(-montoNum),
           updated_at: new Date()
+        });
+      }
+
+      if (esBs) {
+        await registrarSpreadBs({
+          montoBs: montoNum,
+          tasaUsada,
+          tasaGlobal: tasaCambio,
+          direccion: 'salida',
+          concepto: `Spread retiro socio (${modalRetiro.socio}): ${modalRetiro.concepto}`,
+          origen: 'panel_retiro',
+          referenciaId: retiroRef.id,
         });
       }
 
@@ -505,7 +642,7 @@ export default function PanelPrincipal({ onNavigateTab }) {
 
     setModalAporte(p => ({ ...p, saving: true }));
     try {
-      await addDoc(collection(db, 'aportes_socios'), {
+      const aporteRef = await addDoc(collection(db, 'aportes_socios'), {
         socio: modalAporte.socio,
         concepto: modalAporte.concepto,
         monto: montoUsd,
@@ -520,6 +657,18 @@ export default function PanelPrincipal({ onNavigateTab }) {
         await updateDoc(doc(db, 'caja', 'saldos'), {
           [modalAporte.cuenta_destino]: increment(montoNum),
           updated_at: new Date()
+        });
+      }
+
+      if (esBs) {
+        await registrarSpreadBs({
+          montoBs: montoNum,
+          tasaUsada,
+          tasaGlobal: tasaCambio,
+          direccion: 'entrada',
+          concepto: `Spread aporte socio (${modalAporte.socio}): ${modalAporte.concepto}`,
+          origen: 'panel_aporte',
+          referenciaId: aporteRef.id,
         });
       }
 
@@ -660,15 +809,20 @@ export default function PanelPrincipal({ onNavigateTab }) {
     }
   };
 
-  // 4b. Ajuste Manual Auditado
+  // 4b. Ajuste Manual Auditado (unificado 50/50 en USD)
   const handleGestionAjuste = async (e) => {
     e.preventDefault();
-    const { cuentaKey, cuentaLabel, saldo: saldoActual, nuevoSaldo, ajustador, motivo } = modalGestionCuenta;
+    const { cuentaKey, cuentaLabel, moneda, saldo: saldoActual, nuevoSaldo, ajustador, motivo } = modalGestionCuenta;
     if (!motivo.trim()) return alert("El motivo del ajuste es obligatorio.");
     const nuevoNum = parseDecimalInput(nuevoSaldo);
+    const esBs = moneda === 'BS';
+    if (esBs && !(tasaCambio > 0)) {
+      return alert("No hay una tasa de cambio válida para convertir este ajuste en Bs a USD.");
+    }
 
     setModalGestionCuenta(p => ({ ...p, saving: true }));
     const diferencia = nuevoNum - saldoActual;
+    const diferenciaUsd = esBs ? diferencia / tasaCambio : diferencia;
 
     try {
       await updateDoc(doc(db, 'caja', 'saldos'), {
@@ -678,15 +832,19 @@ export default function PanelPrincipal({ onNavigateTab }) {
       await addDoc(collection(db, 'auditoria_caja'), {
         cuenta_key: cuentaKey,
         cuenta_label: cuentaLabel,
+        moneda: esBs ? 'BS' : 'USD',
+        tasa_cambio: esBs ? tasaCambio : 1,
         saldo_anterior: saldoActual,
         saldo_nuevo: nuevoNum,
         diferencia,
+        diferencia_usd: diferenciaUsd,
+        imputar_patrimonio: true,
         ajustador: ajustador || 'Ysmael',
         motivo: motivo.trim(),
         fecha: serverTimestamp()
       });
       setModalGestionCuenta(p => ({ ...p, open: false, saving: false }));
-      alert("✅ Ajuste registrado en historial de auditoría.");
+      alert("✅ Ajuste registrado en auditoría e imputado 50/50 al patrimonio.");
     } catch (err) {
       console.error(err);
       alert("Error: " + err.message);
@@ -729,11 +887,14 @@ export default function PanelPrincipal({ onNavigateTab }) {
     }
   };
 
-  // 4d. Eliminar Cuenta Personalizada
+  // 4d. Eliminar Cuenta Personalizada (bloqueado si el saldo !== 0)
   const handleGestionEliminar = async () => {
-    const { cuentaKey, cuentaLabel, esDinamica } = modalGestionCuenta;
+    const { cuentaKey, cuentaLabel, esDinamica, saldo } = modalGestionCuenta;
     if (!esDinamica) {
       return alert("Esta es una cuenta base del sistema y no puede eliminarse para proteger la integridad contable.");
+    }
+    if (Math.abs(Number(saldo) || 0) > 0.001) {
+      return alert("No puedes eliminar una cuenta con saldo distinto de 0.00. Transfiere o ajusta el saldo a 0 primero.");
     }
     setModalGestionCuenta(p => ({ ...p, saving: true }));
     try {
@@ -751,10 +912,10 @@ export default function PanelPrincipal({ onNavigateTab }) {
     }
   };
 
-  // 5. Crear Nueva Cuenta / Banco
+  // 5. Crear Nueva Cuenta / Banco (siempre nace en 0.00 para mantener cuadre contable)
   const handleCrearCuenta = async (e) => {
     e.preventDefault();
-    const { nombre, moneda, saldoInicial, tieneComision, comisionPct } = modalNuevaCuenta;
+    const { nombre, moneda, tieneComision, comisionPct } = modalNuevaCuenta;
     if (!nombre.trim()) return alert("Ingresa un nombre para la cuenta.");
     const safeKey = 'dinamica_' + nombre.trim().toLowerCase().replace(/[^a-z0-9]/g, '_') + '_' + Date.now().toString().slice(-4);
     const pctNum = tieneComision ? parseDecimalInput(comisionPct) : 0;
@@ -765,13 +926,12 @@ export default function PanelPrincipal({ onNavigateTab }) {
       comision_activa: Boolean(tieneComision),
       comision_pct: pctNum
     };
-    const saldoNum = parseDecimalInput(saldoInicial);
 
     setModalNuevaCuenta(p => ({ ...p, saving: true }));
     try {
       const nuevasDinamicas = [...cuentasDinamicas, nueva];
       await updateDoc(doc(db, 'caja', 'saldos'), {
-        [safeKey]: saldoNum,
+        [safeKey]: 0,
         _cuentas_dinamicas: nuevasDinamicas,
         [`_comisiones_cuentas.${safeKey}`]: {
           tiene_comision: Boolean(tieneComision),
@@ -780,7 +940,7 @@ export default function PanelPrincipal({ onNavigateTab }) {
         updated_at: new Date()
       });
       setModalNuevaCuenta({ open: false, nombre: '', moneda: 'USD', saldoInicial: '', tieneComision: false, comisionPct: '', saving: false });
-      alert("✅ Nueva cuenta añadida a la caja.");
+      alert("✅ Nueva cuenta creada con saldo inicial 0.00.");
     } catch (err) {
       console.error(err);
       alert("Error: " + err.message);
@@ -788,7 +948,7 @@ export default function PanelPrincipal({ onNavigateTab }) {
     }
   };
 
-  // 6. Cambiar Tasa de Cambio Global
+  // 6. Cambiar Tasa de Cambio Global (transaccional con revaluación automática de Bs)
   const handleGuardarTasa = async (e) => {
     e.preventDefault();
     const tasaNum = parseTasaInput(modalTasa.nuevaTasa);
@@ -799,9 +959,10 @@ export default function PanelPrincipal({ onNavigateTab }) {
 
     setModalTasa(p => ({ ...p, saving: true }));
     try {
-      await updateDoc(doc(db, 'caja', 'saldos'), {
-        tasa_cambio: tasaNum,
-        updated_at: new Date()
+      await actualizarTasaConRevaluacion({
+        nuevaTasa: tasaNum,
+        origen: 'panel_principal',
+        nota: 'Revaluación automática Bs desde Panel Principal',
       });
       setModalTasa({ open: false, nuevaTasa: '', saving: false });
       alert("✅ Tasa de cambio global actualizada.");
@@ -871,32 +1032,59 @@ export default function PanelPrincipal({ onNavigateTab }) {
 
       {/* TARJETAS PRINCIPALES DE CAPITAL */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-        {/* CAPITAL TOTAL */}
+        {/* ACTIVOS DEL NEGOCIO + CONCILIACIÓN */}
         <div className="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 rounded-2xl p-6 text-white shadow-xl relative overflow-hidden flex flex-col justify-between">
           <div className="absolute top-0 right-0 p-4 opacity-10">
             <TrendingUp className="w-24 h-24" />
           </div>
           <div>
-            <div className="flex items-center justify-between">
-              <p className="text-slate-400 text-xs font-bold uppercase tracking-wider">Capital Total (Negocio)</p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-slate-400 text-xs font-bold uppercase tracking-wider">Activos del Negocio</p>
               {tieneCorte && (
                 <span className="bg-emerald-500/20 text-emerald-300 text-[11px] px-2 py-0.5 rounded-full font-semibold border border-emerald-500/30 flex items-center gap-1">
-                  <ShieldCheck className="w-3 h-3" /> Punto Cero
+                  <ShieldCheck className="w-3 h-3" /> {usaCierreBase ? `Cierre ${ultimoCierre.periodo}` : 'Punto Cero'}
                 </span>
               )}
             </div>
-            <h2 className="text-3xl font-black mt-2">{fmt(totalCajaGlobal + totalInventarioActivo)}</h2>
+            <h2 className="text-3xl font-black mt-2">{fmt(conciliacion.totalActivos)}</h2>
             <p className="text-slate-400 text-xs mt-1">Caja disponible + Inventario activo</p>
           </div>
 
-          <div className="grid grid-cols-2 gap-2 mt-6 pt-4 border-t border-slate-700/60 text-xs">
-            <div className="bg-white/5 p-2.5 rounded-xl">
-              <span className="text-slate-400 block">Caja Real</span>
-              <span className="text-white font-bold text-sm">{fmt(totalCajaGlobal)}</span>
+          <div className="space-y-2.5 mt-5 pt-4 border-t border-slate-700/60 text-xs">
+            <div className="grid grid-cols-2 gap-2">
+              <div className="bg-white/5 p-2.5 rounded-xl">
+                <span className="text-slate-400 block">Caja Real</span>
+                <span className="text-white font-bold text-sm">{fmt(totalCajaGlobal)}</span>
+              </div>
+              <div className="bg-white/5 p-2.5 rounded-xl">
+                <span className="text-slate-400 block">Costo Inventario</span>
+                <span className="text-white font-bold text-sm">{fmt(totalInventarioActivo)}</span>
+              </div>
             </div>
-            <div className="bg-white/5 p-2.5 rounded-xl">
-              <span className="text-slate-400 block">Costo Inventario</span>
-              <span className="text-white font-bold text-sm">{fmt(totalInventarioActivo)}</span>
+
+            <div className="bg-white/5 px-3 py-2 rounded-xl flex items-center justify-between">
+              <span className="text-slate-300">Capital Total Socios</span>
+              <span className="font-bold text-white">{fmt(capitalTotalSocios)}</span>
+            </div>
+
+            <div className={`px-3 py-2 rounded-xl flex items-center justify-between border ${
+              conciliacion.cuadrado
+                ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                : 'bg-amber-500/15 border-amber-500/40 text-amber-200'
+            }`}>
+              <span className="flex items-center gap-1.5 font-semibold">
+                {conciliacion.cuadrado ? (
+                  <CheckCircle className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" />
+                ) : (
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
+                )}
+                Diferencia por conciliar
+              </span>
+              <span className="font-black">
+                {conciliacion.cuadrado
+                  ? '$0.00'
+                  : `${conciliacion.diferencia > 0 ? '+' : '-'}${fmt(Math.abs(conciliacion.diferencia))}`}
+              </span>
             </div>
           </div>
         </div>
@@ -919,27 +1107,47 @@ export default function PanelPrincipal({ onNavigateTab }) {
             </div>
           </div>
 
-          <div className="space-y-2 mt-5 pt-4 border-t border-slate-100 dark:border-slate-800 text-xs">
+          <div className="space-y-1.5 mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs">
             <div className="flex justify-between text-slate-600 dark:text-slate-400">
-              <span>Capital inicial de corte</span>
-              <span className="font-semibold text-slate-800 dark:text-slate-200">{fmt(capInicialYsmael)}</span>
+              <span>{usaCierreBase ? `Capital cerrado (${ultimoCierre.mes_label || ultimoCierre.periodo})` : 'Capital inicial de corte'}</span>
+              <span className="font-semibold text-slate-800 dark:text-slate-200">{fmt(capitalBaseYsmael)}</span>
             </div>
+            <div className="flex justify-between text-slate-600 dark:text-slate-400">
+              <span>+ 50% Ganancia ventas</span>
+              <span className="font-semibold text-emerald-600 dark:text-emerald-400">+{fmt(mitadGananciaVentas)}</span>
+            </div>
+            {Math.abs(mitadReembolsos) >= 0.005 && (
+              <div className="flex justify-between text-slate-600 dark:text-slate-400">
+                <span>+ 50% Reembolsos</span>
+                <span className="font-semibold text-emerald-600 dark:text-emerald-400">+{fmt(mitadReembolsos)}</span>
+              </div>
+            )}
+            <div className="flex justify-between text-slate-600 dark:text-slate-400">
+              <span>− 50% Gastos operativos</span>
+              <span className="font-semibold text-red-600 dark:text-red-400">-{fmt(mitadGastosOp)}</span>
+            </div>
+            {(Math.abs(mitadDiferencial) >= 0.005 || Math.abs(mitadRevaluacion) >= 0.005) && (
+              <div className="flex justify-between text-slate-600 dark:text-slate-400">
+                <span>± 50% Cambio / Reval. Bs</span>
+                <span className={`font-semibold ${(mitadDiferencial + mitadRevaluacion) >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>
+                  {(mitadDiferencial + mitadRevaluacion) >= 0 ? '+' : '-'}{fmt(Math.abs(mitadDiferencial + mitadRevaluacion))}
+                </span>
+              </div>
+            )}
+            {Math.abs(mitadAjustesCaja) >= 0.005 && (
+              <div className="flex justify-between text-slate-600 dark:text-slate-400">
+                <span>± 50% Ajustes manuales</span>
+                <span className={`font-semibold ${mitadAjustesCaja >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>
+                  {mitadAjustesCaja >= 0 ? '+' : '-'}{fmt(Math.abs(mitadAjustesCaja))}
+                </span>
+              </div>
+            )}
             <div className="flex justify-between text-slate-600 dark:text-slate-400">
               <span>(+) Aportes de capital</span>
               <span className="font-semibold text-blue-600 dark:text-blue-400">+{fmt(aportesYsmael)}</span>
             </div>
             <div className="flex justify-between text-slate-600 dark:text-slate-400">
-              <span>+ 50% Utilidad operativa</span>
-              <span className="font-semibold text-emerald-600 dark:text-emerald-400">+{fmt(mitadUtilidadOperativa)}</span>
-            </div>
-            <div className="flex justify-between text-slate-600 dark:text-slate-400">
-              <span>± 50% Diferencial cambiario</span>
-              <span className={`font-semibold ${mitadDiferencial >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>
-                {mitadDiferencial >= 0 ? '+' : '-'}{fmt(Math.abs(mitadDiferencial))}
-              </span>
-            </div>
-            <div className="flex justify-between text-slate-600 dark:text-slate-400">
-              <span>- Retiros propios acumulados</span>
+              <span>− Retiros propios</span>
               <span className="font-semibold text-red-600 dark:text-red-400">-{fmt(retirosYsmael)}</span>
             </div>
           </div>
@@ -963,27 +1171,47 @@ export default function PanelPrincipal({ onNavigateTab }) {
             </div>
           </div>
 
-          <div className="space-y-2 mt-5 pt-4 border-t border-slate-100 dark:border-slate-800 text-xs">
+          <div className="space-y-1.5 mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs">
             <div className="flex justify-between text-slate-600 dark:text-slate-400">
-              <span>Capital inicial de corte</span>
-              <span className="font-semibold text-slate-800 dark:text-slate-200">{fmt(capInicialVictor)}</span>
+              <span>{usaCierreBase ? `Capital cerrado (${ultimoCierre.mes_label || ultimoCierre.periodo})` : 'Capital inicial de corte'}</span>
+              <span className="font-semibold text-slate-800 dark:text-slate-200">{fmt(capitalBaseVictor)}</span>
             </div>
+            <div className="flex justify-between text-slate-600 dark:text-slate-400">
+              <span>+ 50% Ganancia ventas</span>
+              <span className="font-semibold text-emerald-600 dark:text-emerald-400">+{fmt(mitadGananciaVentas)}</span>
+            </div>
+            {Math.abs(mitadReembolsos) >= 0.005 && (
+              <div className="flex justify-between text-slate-600 dark:text-slate-400">
+                <span>+ 50% Reembolsos</span>
+                <span className="font-semibold text-emerald-600 dark:text-emerald-400">+{fmt(mitadReembolsos)}</span>
+              </div>
+            )}
+            <div className="flex justify-between text-slate-600 dark:text-slate-400">
+              <span>− 50% Gastos operativos</span>
+              <span className="font-semibold text-red-600 dark:text-red-400">-{fmt(mitadGastosOp)}</span>
+            </div>
+            {(Math.abs(mitadDiferencial) >= 0.005 || Math.abs(mitadRevaluacion) >= 0.005) && (
+              <div className="flex justify-between text-slate-600 dark:text-slate-400">
+                <span>± 50% Cambio / Reval. Bs</span>
+                <span className={`font-semibold ${(mitadDiferencial + mitadRevaluacion) >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>
+                  {(mitadDiferencial + mitadRevaluacion) >= 0 ? '+' : '-'}{fmt(Math.abs(mitadDiferencial + mitadRevaluacion))}
+                </span>
+              </div>
+            )}
+            {Math.abs(mitadAjustesCaja) >= 0.005 && (
+              <div className="flex justify-between text-slate-600 dark:text-slate-400">
+                <span>± 50% Ajustes manuales</span>
+                <span className={`font-semibold ${mitadAjustesCaja >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>
+                  {mitadAjustesCaja >= 0 ? '+' : '-'}{fmt(Math.abs(mitadAjustesCaja))}
+                </span>
+              </div>
+            )}
             <div className="flex justify-between text-slate-600 dark:text-slate-400">
               <span>(+) Aportes de capital</span>
               <span className="font-semibold text-blue-600 dark:text-blue-400">+{fmt(aportesVictor)}</span>
             </div>
             <div className="flex justify-between text-slate-600 dark:text-slate-400">
-              <span>+ 50% Utilidad operativa</span>
-              <span className="font-semibold text-emerald-600 dark:text-emerald-400">+{fmt(mitadUtilidadOperativa)}</span>
-            </div>
-            <div className="flex justify-between text-slate-600 dark:text-slate-400">
-              <span>± 50% Diferencial cambiario</span>
-              <span className={`font-semibold ${mitadDiferencial >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>
-                {mitadDiferencial >= 0 ? '+' : '-'}{fmt(Math.abs(mitadDiferencial))}
-              </span>
-            </div>
-            <div className="flex justify-between text-slate-600 dark:text-slate-400">
-              <span>- Retiros propios acumulados</span>
+              <span>− Retiros propios</span>
               <span className="font-semibold text-red-600 dark:text-red-400">-{fmt(retirosVictor)}</span>
             </div>
           </div>
@@ -1547,6 +1775,48 @@ export default function PanelPrincipal({ onNavigateTab }) {
                 />
               </div>
 
+              {Number(modalVenta.costo) > 0 && (
+                <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl space-y-2.5 text-xs">
+                  <p className="font-bold text-amber-900">¿De dónde sale este costo de ${Number(modalVenta.costo).toFixed(2)}?</p>
+                  <label className="flex items-start gap-2 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="costo_origen"
+                      checked={modalVenta.costo_origen === 'cuenta'}
+                      onChange={() => setModalVenta(p => ({ ...p, costo_origen: 'cuenta' }))}
+                      className="mt-0.5"
+                    />
+                    <span className="text-slate-700">
+                      <strong>Descontar ahora de una cuenta de caja</strong> (reduce la cuenta elegida y calcula ganancia neta).
+                    </span>
+                  </label>
+                  {modalVenta.costo_origen === 'cuenta' && (
+                    <select
+                      value={modalVenta.cuenta_costo}
+                      onChange={e => setModalVenta(p => ({ ...p, cuenta_costo: e.target.value }))}
+                      className="w-full border border-amber-300 rounded-lg px-2.5 py-1.5 text-xs font-bold bg-white"
+                      required
+                    >
+                      {todasCuentas.map(c => (
+                        <option key={c.key} value={c.key}>{c.label} ({c.moneda})</option>
+                      ))}
+                    </select>
+                  )}
+                  <label className="flex items-start gap-2 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="costo_origen"
+                      checked={modalVenta.costo_origen === 'ya_registrado'}
+                      onChange={() => setModalVenta(p => ({ ...p, costo_origen: 'ya_registrado' }))}
+                      className="mt-0.5"
+                    />
+                    <span className="text-slate-700">
+                      <strong>Ya fue registrado previamente como gasto/compra</strong> (no descuenta caja otra vez; suma 100% del cobro al patrimonio).
+                    </span>
+                  </label>
+                </div>
+              )}
+
               <div className="flex gap-2 pt-3">
                 <button
                   type="button"
@@ -2025,21 +2295,8 @@ export default function PanelPrincipal({ onNavigateTab }) {
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Saldo Inicial (Opcional)</label>
-                <div className="relative">
-                  <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 text-xs font-bold">
-                    {modalNuevaCuenta.moneda === 'USD' ? '$' : 'Bs'}
-                  </span>
-                  <input
-                    type="number"
-                    step="0.01"
-                    placeholder="0.00"
-                    value={modalNuevaCuenta.saldoInicial}
-                    onChange={e => setModalNuevaCuenta(p => ({ ...p, saldoInicial: e.target.value }))}
-                    className="w-full pl-8 pr-3 py-2 border border-slate-300 rounded-lg text-sm font-bold focus:ring-2 focus:ring-emerald-500"
-                  />
-                </div>
+              <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-[11px] text-slate-600">
+                Toda cuenta nueva inicia en <strong>{modalNuevaCuenta.moneda === 'USD' ? '$0.00' : 'Bs 0,00'}</strong> para mantener el cuadre contable. Si ya tiene fondos, regístralos luego mediante Transferencia, Aporte o Ajuste 50/50.
               </div>
 
               {/* Comisión Bancaria */}
@@ -2304,6 +2561,11 @@ export default function PanelPrincipal({ onNavigateTab }) {
                   <span>Ajuste manual auditado</span>
                 </div>
 
+                <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-900">
+                  La diferencia se convertirá a USD y se imputará <strong>50/50</strong> entre Ysmael y Víctor.{' '}
+                  <strong>Si conoces el motivo, regístralo en Movimientos.</strong>
+                </div>
+
                 <div className="grid grid-cols-2 gap-2 text-xs">
                   <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl">
                     <span className="text-slate-500 block">Saldo Actual:</span>
@@ -2398,9 +2660,9 @@ export default function PanelPrincipal({ onNavigateTab }) {
                   ¿Estás seguro de que deseas eliminar la cuenta <strong>"{modalGestionCuenta.cuentaLabel}"</strong>?
                 </p>
 
-                {modalGestionCuenta.saldo !== 0 && (
-                  <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800">
-                    <strong>Advertencia:</strong> Esta cuenta tiene un saldo registrado de <strong>{fmt(modalGestionCuenta.saldo, modalGestionCuenta.moneda)}</strong>. Al eliminarla, dejará de formar parte de la caja.
+                {Math.abs(Number(modalGestionCuenta.saldo) || 0) > 0.001 && (
+                  <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-800">
+                    <strong>Eliminación bloqueada:</strong> Esta cuenta tiene un saldo de <strong>{fmt(modalGestionCuenta.saldo, modalGestionCuenta.moneda)}</strong>. Para mantener el cuadre contable, primero transfiere o ajusta su saldo a 0.00.
                   </div>
                 )}
 
@@ -2415,8 +2677,8 @@ export default function PanelPrincipal({ onNavigateTab }) {
                   <button
                     type="button"
                     onClick={handleGestionEliminar}
-                    disabled={modalGestionCuenta.saving}
-                    className="flex-1 px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl text-xs disabled:opacity-50"
+                    disabled={modalGestionCuenta.saving || Math.abs(Number(modalGestionCuenta.saldo) || 0) > 0.001}
+                    className="flex-1 px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl text-xs disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {modalGestionCuenta.saving ? 'Eliminando...' : 'Sí, Eliminar Cuenta'}
                   </button>
