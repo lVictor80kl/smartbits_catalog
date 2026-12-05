@@ -235,27 +235,33 @@ export default function InteligenciaVentas() {
     fetchAll(false);
   }, []);
 
-  const analisis = useMemo(() => {
-    return calcularInteligenciaVentas({
-      laptops: rawData.laptops,
-      componentes: rawData.componentes,
-      ventas: rawData.ventas,
-      gastosOperativos: rawData.gastosOperativos,
-      filtros: {
-        alcance,
-        periodo,
-        fechaDesde,
-        fechaHasta,
-        respetarCorte: tieneCorte && respetarCorte,
-        fechaCorte: corte?.fecha_corte_js || corte?.fecha_corte || null,
-      },
-      umbrales: UMBRALES_DEFAULT,
-    });
+  const { analisis, calcError } = useMemo(() => {
+    try {
+      const data = calcularInteligenciaVentas({
+        laptops: rawData.laptops,
+        componentes: rawData.componentes,
+        ventas: rawData.ventas,
+        gastosOperativos: rawData.gastosOperativos,
+        filtros: {
+          alcance,
+          periodo,
+          fechaDesde,
+          fechaHasta,
+          respetarCorte: tieneCorte && respetarCorte,
+          fechaCorte: corte?.fecha_corte_js || corte?.fecha_corte || null,
+        },
+        umbrales: UMBRALES_DEFAULT,
+      });
+      return { analisis: data, calcError: null };
+    } catch (err) {
+      console.error('Error calculando Inteligencia de Ventas:', err);
+      return { analisis: null, calcError: err?.message || String(err) };
+    }
   }, [rawData, alcance, periodo, fechaDesde, fechaHasta, respetarCorte, tieneCorte, corte]);
 
   const alertasPrioritariasCount = useMemo(
-    () => analisis.tarjetasInteligencia.filter((t) => t.severidad === 'danger' || t.severidad === 'warning').length,
-    [analisis.tarjetasInteligencia]
+    () => (analisis?.tarjetasInteligencia || []).filter((t) => t.severidad === 'danger' || t.severidad === 'warning').length,
+    [analisis]
   );
 
   const handleExportPdf = () => {
@@ -273,6 +279,27 @@ export default function InteligenciaVentas() {
       <div className="p-12 text-center text-slate-500 dark:text-slate-400 flex flex-col items-center justify-center gap-3">
         <RefreshCw className="w-7 h-7 animate-spin text-brand-600" />
         <p className="text-sm font-medium">Procesando inteligencia comercial, inventario y contabilidad...</p>
+      </div>
+    );
+  }
+
+  if (calcError || !analisis) {
+    return (
+      <div className="max-w-2xl mx-auto my-8 p-6 rounded-2xl border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/30 text-rose-800 dark:text-rose-200 space-y-3">
+        <div className="flex items-center gap-2 font-extrabold text-base">
+          <AlertTriangle className="w-5 h-5" />
+          Error al procesar Inteligencia de Ventas
+        </div>
+        <p className="text-xs font-mono bg-white/80 dark:bg-slate-900/70 p-3 rounded-lg border border-rose-200 dark:border-rose-800 break-all">
+          {calcError || 'No se pudieron calcular los datos.'}
+        </p>
+        <button
+          type="button"
+          onClick={() => fetchAll(true)}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-bold hover:bg-rose-700"
+        >
+          <RefreshCw className="w-3.5 h-3.5" /> Reintentar
+        </button>
       </div>
     );
   }
