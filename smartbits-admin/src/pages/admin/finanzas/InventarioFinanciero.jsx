@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { collection, onSnapshot, doc, updateDoc } from 'firebase/firestore';
 import { db } from '../../../firebase';
 import { Package, Edit2, Save, X, RefreshCw, Layers, Check, TrendingDown, ArrowUp, ArrowDown, Truck } from 'lucide-react';
-import { getCostoTotal, getGastosExtraItems, getGastosExtraTotal, tieneEnvioPagado, tienePagoExtra } from '../../../utils/costos';
+import { getCostoBaseConComision, getCostoTotal, getGastosExtraItems, getGastosExtraTotal, tieneEnvioPagado, tienePagoExtra } from '../../../utils/costos';
 
 const ESTADOS_ACTIVOS = ['Disponible', 'Coming soon'];
 
