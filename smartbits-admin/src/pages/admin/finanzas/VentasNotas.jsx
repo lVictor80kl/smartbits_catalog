@@ -39,7 +39,7 @@ const METODO_TO_CAJA_KEY = {
 export default function VentasNotas() {
   const { corte, loading: loadingCorte } = useCorteContable();
   const { todasCuentas, cuentasUSD, cuentasBS, tasaCambio } = useCuentasCaja();
-  const { cierres: cierresMensuales } = useCierresMensuales();
+  const { periodosCerradosSet } = useCierresMensuales();
 
   const [ventas, setVentas] = useState([]);
   const [laptopsDisponibles, setLaptopsDisponibles] = useState([]);
@@ -124,7 +124,7 @@ export default function VentasNotas() {
 
   // --- ABRIR MODAL EDICIÓN CLIENTE / LAPTOP ---
   const openEditCliente = (item) => {
-    if (esFechaEnMesCerrado(item.fecha, cierresMensuales)) {
+    if (esPeriodoCerrado(item.fecha, periodosCerradosSet)) {
       alert('Esta venta pertenece a un mes cerrado y no puede editarse. Registra cualquier ajuste en el mes en curso.');
       return;
     }
@@ -517,6 +517,21 @@ export default function VentasNotas() {
         console.warn("No se pudo actualizar historico_ingresos:", errH);
       }
 
+      // 6. Registrar diferencial Bs si los nuevos pagos en Bs difieren de la tasa global vigente
+      for (const pago of metodosLimpios) {
+        if (pago.moneda === 'BS' && pago.monto > 0 && tasaNum > 0 && tasaCambio > 0) {
+          await registrarSpreadBs({
+            montoBs: pago.monto,
+            tasaUsada: tasaNum,
+            tasaGlobal: tasaCambio,
+            direccion: 'entrada',
+            concepto: `Spread edición pago venta ${item.modelo || item.id}`,
+            origen: 'ventas_notas_edit_pago',
+            referenciaId: item.id,
+          });
+        }
+      }
+
       setEditPagoModal({ open: false, item: null, metodosPago: [], processing: false });
       alert("Métodos de pago actualizados y caja cuadrada correctamente.");
       fetchData();
@@ -555,21 +570,6 @@ export default function VentasNotas() {
       }
 
       await updateDoc(doc(db, 'caja', 'saldos'), cajaUpdates);
-
-      // Registrar diferencial Bs si los nuevos pagos en Bs difieren de la tasa global vigente
-      for (const pago of metodosLimpios) {
-        if (pago.moneda === 'BS' && pago.monto > 0 && tasaNum > 0 && tasaCambio > 0) {
-          await registrarSpreadBs({
-            montoBs: pago.monto,
-            tasaUsada: tasaNum,
-            tasaGlobal: tasaCambio,
-            direccion: 'entrada',
-            concepto: `Spread edición pago venta ${item.modelo || item.id}`,
-            origen: 'ventas_notas_edit_pago',
-            referenciaId: item.id,
-          });
-        }
-      }
 
       if (item.laptopId) {
         try {

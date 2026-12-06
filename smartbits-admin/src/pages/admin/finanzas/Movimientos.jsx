@@ -653,7 +653,7 @@ export default function Movimientos() {
     const { item } = deleteModal;
     if (!item) return;
 
-    if (esFechaEnMesCerrado(item.fecha, cierresMensuales)) {
+    if (esPeriodoCerrado(item.fecha, periodosCerradosSet)) {
       alert('Este movimiento pertenece a un mes cerrado y no puede eliminarse. Registra el ajuste en el mes en curso.');
       setDeleteModal({ open: false, item: null, processing: false });
       return;
@@ -1812,7 +1812,7 @@ export default function Movimientos() {
 
                       <td className="px-4 py-3 text-center">
                         {item.tipo_mov !== 'ajuste' && (
-                          esFechaEnMesCerrado(item.fecha, cierresMensuales) ? (
+                          esPeriodoCerrado(item.fecha, periodosCerradosSet) ? (
                             <span
                               className="inline-flex items-center justify-center p-1.5 text-slate-300 dark:text-gray-600 cursor-not-allowed"
                               title="Mes cerrado · No se puede eliminar. Registra cualquier ajuste en el mes en curso."
