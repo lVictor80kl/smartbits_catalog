@@ -7,6 +7,7 @@ import { CUENTAS_FIJAS, parseDecimalInput } from '../../../utils/useCuentasCaja'
 import { normalizarTasas, resolverTasaCalculo } from '../../../utils/tasasCambio';
 import { actualizarTasaConRevaluacion } from '../../../utils/capitalSocios';
 import TasasCambioModal from '../../../components/TasasCambioModal';
+import ResponsiveSheet from '../../../components/ui/ResponsiveSheet';
 
 const EXCLUIR_KEYS = ['tasa_cambio', 'updated_at', 'caja_envios', 'ventas_no_asignadas', '_cuentas_dinamicas', '_nombres_personalizados'];
 
@@ -304,152 +305,140 @@ export default function ResumenCaja() {
         Los saldos se actualizan automaticamente con ventas, gastos operativos y retiros. Para ajustar manualmente, pasa el cursor sobre la cuenta y usa el icono de ajuste.
       </p>
 
-      {/* MODAL: Nueva Cuenta */}
-      {modalNueva.open && (
-        <div className="fixed inset-0 z-50 overflow-y-auto">
-          <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm" onClick={() => setModalNueva({ open: false, nombre: '', moneda: 'USD' })} />
-          <div className="flex min-h-full items-center justify-center p-4">
-            <div className="relative bg-white rounded-2xl shadow-xl w-full max-w-sm p-6">
-              <div className="flex items-center justify-between mb-5">
-                <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-                  <Plus className="w-5 h-5 text-brand-600" /> Nueva Cuenta
-                </h3>
-                <button onClick={() => setModalNueva({ open: false, nombre: '', moneda: 'USD' })} className="text-slate-400 hover:text-slate-600">
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-              <div className="space-y-4">
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1">Nombre de la cuenta</label>
-                  <input
-                    type="text"
-                    placeholder="Ej: Binance Pay, Payoneer..."
-                    value={modalNueva.nombre}
-                    onChange={e => setModalNueva(p => ({ ...p, nombre: e.target.value }))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1">Moneda</label>
-                  <div className="flex gap-3">
-                    {['USD', 'BS'].map(m => (
-                      <label key={m} className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-lg border-2 cursor-pointer transition-colors ${
-                        modalNueva.moneda === m ? 'border-brand-600 bg-brand-50 text-brand-700 font-bold' : 'border-gray-200 text-gray-500 hover:border-gray-300'
-                      }`}>
-                        <input type="radio" value={m} checked={modalNueva.moneda === m} onChange={() => setModalNueva(p => ({ ...p, moneda: m }))} className="hidden" />
-                        {m === 'USD' ? '$ Dolares' : 'Bs Bolivares'}
-                      </label>
-                    ))}
-                  </div>
-                </div>
-                <button
-                  onClick={crearCuenta}
-                  className="w-full bg-brand-600 hover:bg-brand-700 text-white font-bold py-2.5 rounded-lg transition-colors mt-2"
-                >
-                  Crear Cuenta
-                </button>
-              </div>
+      {/* MODAL: Nueva Cuenta (ResponsiveSheet) */}
+      <ResponsiveSheet
+        open={modalNueva.open}
+        onClose={() => setModalNueva({ open: false, nombre: '', moneda: 'USD' })}
+        title="Nueva Cuenta"
+        icon={Plus}
+        size="sm"
+        footer={
+          <button
+            type="button"
+            onClick={crearCuenta}
+            className="w-full min-h-[44px] bg-brand-600 hover:bg-brand-700 text-white font-bold py-2.5 rounded-xl transition-colors cursor-pointer"
+          >
+            Crear Cuenta
+          </button>
+        }
+      >
+        <div className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-slate-700 dark:text-gray-400 mb-1">Nombre de la cuenta</label>
+            <input
+              type="text"
+              placeholder="Ej: Binance Pay, Payoneer..."
+              value={modalNueva.nombre}
+              onChange={e => setModalNueva(p => ({ ...p, nombre: e.target.value }))}
+              className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 dark:text-gray-400 mb-1">Moneda</label>
+            <div className="flex gap-3">
+              {['USD', 'BS'].map(m => (
+                <label key={m} className={`flex-1 min-h-[44px] flex items-center justify-center gap-2 py-2 rounded-xl border-2 cursor-pointer transition-colors ${
+                  modalNueva.moneda === m ? 'border-brand-600 bg-brand-50 text-brand-700 font-bold' : 'border-gray-200 text-gray-500 hover:border-gray-300'
+                }`}>
+                  <input type="radio" value={m} checked={modalNueva.moneda === m} onChange={() => setModalNueva(p => ({ ...p, moneda: m }))} className="hidden" />
+                  {m === 'USD' ? '$ Dólares' : 'Bs Bolívares'}
+                </label>
+              ))}
             </div>
           </div>
         </div>
-      )}
+      </ResponsiveSheet>
 
-      {/* MODAL: Ajuste Manual Auditado */}
-      {modalAjuste.open && (
-        <div className="fixed inset-0 z-50 overflow-y-auto">
-          <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm" onClick={() => !modalAjuste.saving && setModalAjuste(p => ({ ...p, open: false }))} />
-          <div className="flex min-h-full items-center justify-center p-4">
-            <div className="relative bg-white rounded-2xl shadow-xl w-full max-w-md p-6">
-              <div className="flex items-center gap-3 mb-5">
-                <div className="w-10 h-10 rounded-full bg-amber-100 flex items-center justify-center">
-                  <AlertTriangle className="w-5 h-5 text-amber-600" />
-                </div>
-                <div>
-                  <h3 className="text-lg font-bold text-slate-900">Ajuste Manual de Caja</h3>
-                  <p className="text-xs text-slate-500">Cuenta: {modalAjuste.cuentaLabel}</p>
-                </div>
-              </div>
+      {/* MODAL: Ajuste Manual Auditado (ResponsiveSheet) */}
+      <ResponsiveSheet
+        open={modalAjuste.open}
+        onClose={() => !modalAjuste.saving && setModalAjuste(p => ({ ...p, open: false }))}
+        title="Ajuste Manual de Caja"
+        subtitle={`Cuenta: ${modalAjuste.cuentaLabel}`}
+        icon={AlertTriangle}
+        size="sm"
+        disableBackdropClose={modalAjuste.saving}
+        footer={
+          <div className="flex gap-3">
+            <button
+              type="button"
+              onClick={() => setModalAjuste(p => ({ ...p, open: false }))}
+              disabled={modalAjuste.saving}
+              className="flex-1 min-h-[44px] px-4 py-2.5 bg-gray-200/80 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-800 dark:text-white font-bold rounded-xl transition-colors cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={confirmarAjuste}
+              disabled={modalAjuste.saving}
+              className="flex-1 min-h-[44px] px-4 py-2.5 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-xl transition-colors flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+            >
+              {modalAjuste.saving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+              Confirmar Ajuste
+            </button>
+          </div>
+        }
+      >
+        <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 mb-4 text-sm text-amber-800 flex gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>
+            La diferencia se convertirá a USD y se imputará <strong>50/50</strong> al capital de Ysmael y Víctor.{' '}
+            <strong>Si conoces el motivo, regístralo en Movimientos.</strong>
+          </span>
+        </div>
 
-              <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 mb-5 text-sm text-amber-800 flex gap-2">
-                <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-                <span>
-                  La diferencia se convertirá a USD y se imputará <strong>50/50</strong> al capital de Ysmael y Víctor.{' '}
-                  <strong>Si conoces el motivo, regístralo en Movimientos.</strong>
-                </span>
-              </div>
-
-              <div className="space-y-4">
-                <div className="flex gap-4">
-                  <div className="flex-1">
-                    <label className="block text-xs font-semibold text-gray-500 uppercase mb-1">Saldo Actual</label>
-                    <div className="px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm font-bold text-gray-700">
-                      {modalAjuste.saldoActual.toFixed(2)}
-                    </div>
-                  </div>
-                  <div className="flex-1">
-                    <label className="block text-xs font-semibold text-gray-500 uppercase mb-1">Nuevo Saldo</label>
-                    <input
-                      type="number" step="0.01"
-                      value={modalAjuste.nuevoSaldo}
-                      onChange={e => setModalAjuste(p => ({ ...p, nuevoSaldo: e.target.value }))}
-                      className="w-full px-3 py-2 border border-amber-300 rounded-lg text-sm font-bold focus:outline-none focus:ring-2 focus:ring-amber-400"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-gray-500 uppercase mb-1">¿Quien realiza el ajuste?</label>
-                  <div className="flex gap-3">
-                    {['Ysmael', 'Victor'].map(nombre => (
-                      <label key={nombre} className={`flex-1 flex items-center justify-center py-2 rounded-lg border-2 cursor-pointer transition-colors ${
-                        modalAjuste.ajustador === nombre ? 'border-brand-600 bg-brand-50 text-brand-700 font-bold' : 'border-gray-200 text-gray-500 hover:border-gray-300'
-                      }`}>
-                        <input type="radio" value={nombre} checked={modalAjuste.ajustador === nombre} onChange={() => setModalAjuste(p => ({ ...p, ajustador: nombre }))} className="hidden" />
-                        {nombre}
-                      </label>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-gray-500 uppercase mb-1">Motivo del ajuste <span className="text-red-500">*</span></label>
-                  <textarea
-                    rows={2}
-                    placeholder="Ej: Corrección de descuadre por venta en efectivo no registrada..."
-                    value={modalAjuste.motivo}
-                    onChange={e => setModalAjuste(p => ({ ...p, motivo: e.target.value }))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 resize-none"
-                  />
-                </div>
-
-                {modalAjuste.nuevoSaldo !== '' && !isNaN(Number(modalAjuste.nuevoSaldo)) && (
-                  <div className={`p-3 rounded-lg text-sm font-medium ${Number(modalAjuste.nuevoSaldo) - modalAjuste.saldoActual >= 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`}>
-                    Diferencia: {Number(modalAjuste.nuevoSaldo) - modalAjuste.saldoActual >= 0 ? '+' : ''}{(Number(modalAjuste.nuevoSaldo) - modalAjuste.saldoActual).toFixed(2)}
-                  </div>
-                )}
-
-                <div className="flex gap-3 pt-2">
-                  <button
-                    onClick={() => setModalAjuste(p => ({ ...p, open: false }))}
-                    disabled={modalAjuste.saving}
-                    className="flex-1 px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold rounded-xl transition-colors"
-                  >
-                    Cancelar
-                  </button>
-                  <button
-                    onClick={confirmarAjuste}
-                    disabled={modalAjuste.saving}
-                    className="flex-1 px-4 py-2.5 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-xl transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
-                  >
-                    {modalAjuste.saving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                    Confirmar Ajuste
-                  </button>
-                </div>
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-gray-500 uppercase mb-1">Saldo Actual</label>
+              <div className="px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-bold text-gray-700 tabular-nums">
+                {modalAjuste.saldoActual.toFixed(2)}
               </div>
             </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-500 uppercase mb-1">Nuevo Saldo</label>
+              <input
+                type="number" step="0.01"
+                value={modalAjuste.nuevoSaldo}
+                onChange={e => setModalAjuste(p => ({ ...p, nuevoSaldo: e.target.value }))}
+                className="w-full px-3 py-2.5 border border-amber-300 rounded-xl text-sm font-bold focus:outline-none focus:ring-2 focus:ring-amber-400"
+              />
+            </div>
           </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-gray-500 uppercase mb-1">¿Quién realiza el ajuste?</label>
+            <div className="flex gap-3">
+              {['Ysmael', 'Victor'].map(nombre => (
+                <label key={nombre} className={`flex-1 min-h-[44px] flex items-center justify-center py-2 rounded-xl border-2 cursor-pointer transition-colors ${
+                  modalAjuste.ajustador === nombre ? 'border-brand-600 bg-brand-50 text-brand-700 font-bold' : 'border-gray-200 text-gray-500 hover:border-gray-300'
+                }`}>
+                  <input type="radio" value={nombre} checked={modalAjuste.ajustador === nombre} onChange={() => setModalAjuste(p => ({ ...p, ajustador: nombre }))} className="hidden" />
+                  {nombre}
+                </label>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-gray-500 uppercase mb-1">Motivo del ajuste <span className="text-red-500">*</span></label>
+            <textarea
+              rows={2}
+              placeholder="Ej: Corrección de descuadre por venta en efectivo no registrada..."
+              value={modalAjuste.motivo}
+              onChange={e => setModalAjuste(p => ({ ...p, motivo: e.target.value }))}
+              className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 resize-none"
+            />
+          </div>
+
+          {modalAjuste.nuevoSaldo !== '' && !isNaN(Number(modalAjuste.nuevoSaldo)) && (
+            <div className={`p-3 rounded-xl text-sm font-bold tabular-nums ${Number(modalAjuste.nuevoSaldo) - modalAjuste.saldoActual >= 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`}>
+              Diferencia: {Number(modalAjuste.nuevoSaldo) - modalAjuste.saldoActual >= 0 ? '+' : ''}{(Number(modalAjuste.nuevoSaldo) - modalAjuste.saldoActual).toFixed(2)}
+            </div>
+          )}
         </div>
-      )}
+      </ResponsiveSheet>
 
       {/* Modal de Tasas de Cambio en Venezuela */}
       <TasasCambioModal 

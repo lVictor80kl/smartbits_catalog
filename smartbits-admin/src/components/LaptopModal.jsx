@@ -53,10 +53,10 @@ export default function LaptopModal({ laptop, isOpen, onClose }) {
         onClick={handleBackdropClick}
       />
 
-      <div className="flex min-h-screen items-center justify-center p-4 text-center sm:p-0 pointer-events-none">
+      <div className="flex min-h-full items-end sm:items-center justify-center p-0 sm:p-4 text-center pointer-events-none">
         {/* Modal Panel */}
         <div
-          className="relative transform overflow-hidden rounded-2xl bg-white dark:bg-gray-900 text-left shadow-2xl transition-all sm:my-8 sm:w-full sm:max-w-4xl pointer-events-auto animate-in fade-in zoom-in-95 duration-200 border border-gray-100 dark:border-gray-800"
+          className="relative transform overflow-hidden rounded-t-2xl sm:rounded-2xl bg-white dark:bg-gray-900 text-left shadow-2xl transition-all w-full sm:my-8 sm:max-w-4xl max-h-[92dvh] overflow-y-auto overscroll-contain pointer-events-auto animate-sheet-up border-t sm:border border-gray-100 dark:border-gray-800"
         >
           {/* Close Button */}
           <button

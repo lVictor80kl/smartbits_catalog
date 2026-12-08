@@ -16,13 +16,16 @@ import {
 } from '../../../utils/rastreoSaldos';
 import { 
   TrendingDown, Users, ArrowRightLeft, PlusCircle, Search, Trash2, Edit2, 
-  Loader2, Filter, AlertCircle, CheckCircle, Calendar, RefreshCw, X, Save, Lock
+  Loader2, Filter, AlertCircle, CheckCircle, Calendar, RefreshCw, X, Save, Lock,
+  SlidersHorizontal
 } from 'lucide-react';
 import { esPeriodoCerrado, registrarSpreadBs } from '../../../utils/capitalSocios';
 import { useCierresMensuales } from '../../../utils/useReporteMensualVivo';
+import ResponsiveSheet from '../../../components/ui/ResponsiveSheet';
 
 export default function Movimientos() {
   const { corte, loading: loadingCorte } = useCorteContable();
+  const [showMobileFilters, setShowMobileFilters] = useState(false);
   const { todasCuentas, cuentasUSD, cuentasBS, tasaCambio: tasaHook, saldos, loading: loadingCuentas } = useCuentasCaja();
   const { periodosCerradosSet } = useCierresMensuales();
 
@@ -1465,63 +1468,87 @@ export default function Movimientos() {
 
       {/* TABLA HISTORIAL DE MOVIMIENTOS POST-CORTE */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="p-5 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-center gap-2">
-            <Filter className="w-5 h-5 text-slate-400" />
-            <h3 className="font-bold text-slate-800 text-base">Historial de Movimientos</h3>
-            <span className="text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full font-bold">
-              {todosMovimientos.length}
-            </span>
+        <div className="p-3.5 sm:p-5 border-b border-slate-100 dark:border-gray-800 flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Filter className="w-5 h-5 text-slate-400 shrink-0" />
+              <h3 className="font-bold text-slate-800 dark:text-white text-base truncate">Historial de Movimientos</h3>
+              <span className="text-xs bg-slate-100 dark:bg-gray-800 text-slate-600 dark:text-white px-2 py-0.5 rounded-full font-bold shrink-0">
+                {todosMovimientos.length}
+              </span>
+            </div>
           </div>
 
-          <div className="flex flex-col sm:flex-row items-center gap-3">
-            {/* Buscador */}
-            <div className="relative w-full sm:w-60">
-              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Buscar por concepto o socio..."
-                value={busqueda}
-                onChange={e => setBusqueda(e.target.value)}
-                className="w-full pl-9 pr-3 py-2 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-brand-500"
-              />
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3">
+            {/* Buscador + Botón Filtros móvil */}
+            <div className="flex items-center gap-2 w-full sm:w-auto">
+              <div className="relative flex-1 sm:w-60">
+                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  placeholder="Buscar por concepto o socio..."
+                  value={busqueda}
+                  onChange={e => setBusqueda(e.target.value)}
+                  className="w-full pl-9 pr-3 py-2 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-brand-500"
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowMobileFilters(prev => !prev)}
+                className={`sm:hidden min-h-[42px] px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors ${
+                  showMobileFilters || filtroCuenta !== 'todas' || filtroTipo !== 'todos'
+                    ? 'bg-brand-600 text-white border-brand-600'
+                    : 'bg-white text-slate-700 border-slate-200'
+                }`}
+              >
+                <SlidersHorizontal className="w-4 h-4" />
+                <span>Filtros</span>
+                {((filtroCuenta !== 'todas' ? 1 : 0) + (filtroTipo !== 'todos' ? 1 : 0)) > 0 && (
+                  <span className="px-1.5 py-0.5 text-[10px] font-extrabold rounded-full bg-white/20 text-white">
+                    {(filtroCuenta !== 'todas' ? 1 : 0) + (filtroTipo !== 'todos' ? 1 : 0)}
+                  </span>
+                )}
+              </button>
             </div>
 
-            {/* Selector filtro por cuenta */}
-            <select
-              value={filtroCuenta}
-              onChange={e => setFiltroCuenta(e.target.value)}
-              className="w-full sm:w-auto border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold focus:ring-2 focus:ring-brand-500 bg-white"
-            >
-              <option value="todas">Todas las cuentas</option>
-              <optgroup label="Cuentas en Dólares (USD)">
-                {todasCuentas.filter(c => c.moneda !== 'BS').map(c => (
-                  <option key={c.key} value={c.key}>{c.label}</option>
-                ))}
-              </optgroup>
-              <optgroup label="Cuentas en Bolívares (BS)">
-                {todasCuentas.filter(c => c.moneda === 'BS').map(c => (
-                  <option key={c.key} value={c.key}>{c.label}</option>
-                ))}
-              </optgroup>
-            </select>
+            <div className={`${showMobileFilters ? 'grid' : 'hidden'} sm:contents grid-cols-1 gap-2`}>
+              {/* Selector filtro por cuenta */}
+              <select
+                value={filtroCuenta}
+                onChange={e => setFiltroCuenta(e.target.value)}
+                className="w-full sm:w-auto border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold focus:ring-2 focus:ring-brand-500 bg-white"
+              >
+                <option value="todas">Todas las cuentas</option>
+                <optgroup label="Cuentas en Dólares (USD)">
+                  {todasCuentas.filter(c => c.moneda !== 'BS').map(c => (
+                    <option key={c.key} value={c.key}>{c.label}</option>
+                  ))}
+                </optgroup>
+                <optgroup label="Cuentas en Bolívares (BS)">
+                  {todasCuentas.filter(c => c.moneda === 'BS').map(c => (
+                    <option key={c.key} value={c.key}>{c.label}</option>
+                  ))}
+                </optgroup>
+              </select>
 
-            {/* Selector filtro tipo */}
-            <select
-              value={filtroTipo}
-              onChange={e => setFiltroTipo(e.target.value)}
-              className="w-full sm:w-auto border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold focus:ring-2 focus:ring-brand-500 bg-white"
-            >
-              <option value="todos">Todos los tipos</option>
-              <option value="gasto_op">Gastos Operativos</option>
-              <option value="compra_inventario">Compras Inventario</option>
-              <option value="reembolso">Reembolsos / Ingresos</option>
-              <option value="venta">Ventas</option>
-              <option value="retiro_ysmael">Retiros Ysmael</option>
-              <option value="retiro_victor">Retiros Víctor</option>
-              <option value="aporte_capital">Aportes de Capital</option>
-              <option value="transferencia">Transferencias Internas</option>
-            </select>
+              {/* Selector filtro tipo */}
+              <select
+                value={filtroTipo}
+                onChange={e => setFiltroTipo(e.target.value)}
+                className="w-full sm:w-auto border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold focus:ring-2 focus:ring-brand-500 bg-white"
+              >
+                <option value="todos">Todos los tipos</option>
+                <option value="gasto_op">Gastos Operativos</option>
+                <option value="compra_inventario">Compras Inventario</option>
+                <option value="reembolso">Reembolsos / Ingresos</option>
+                <option value="venta">Ventas</option>
+                <option value="retiro_ysmael">Retiros Ysmael</option>
+                <option value="retiro_victor">Retiros Víctor</option>
+                <option value="aporte_capital">Aportes de Capital</option>
+                <option value="transferencia">Transferencias Internas</option>
+              </select>
+            </div>
           </div>
         </div>
 
@@ -1598,8 +1625,223 @@ export default function Movimientos() {
             No se encontraron movimientos registrados post-corte con los filtros seleccionados.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
+          <>
+            {/* Vista Tarjetas Móvil (md:hidden) */}
+            <div className="md:hidden">
+              <div className="divide-y divide-slate-100 dark:divide-gray-800">
+                {todosMovimientos.map(item => {
+                  const fechaStr = item.fecha?.toDate
+                    ? item.fecha.toDate().toLocaleDateString('es-ES', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
+                    : 'Pendiente';
+                  const cuentaTexto = item.tipo_mov === 'transferencia'
+                    ? `${getCuentaLabel(item.cuenta_origen)} → ${getCuentaLabel(item.cuenta_destino)}`
+                    : item.tipo_mov === 'ajuste'
+                      ? getCuentaLabel(item.cuenta_key)
+                      : getCuentaLabel(item.metodo_pago || item.cuenta_salida || item.cuenta_destino || 'N/A');
+                  const saldoFila = filtroCuenta !== 'todas' ? saldoRastreo?.porMovimiento?.[item.id] : undefined;
+                  const bloqueado = esPeriodoCerrado(item.fecha, periodosCerradosSet);
+
+                  return (
+                    <div key={item.id} className="p-3.5 space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2 flex-wrap min-w-0">
+                          {item.tipo_mov === 'gasto_op' && (
+                            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-orange-100 text-orange-700">
+                              Gasto Op ({item.categoria})
+                            </span>
+                          )}
+                          {item.tipo_mov === 'compra_inventario' && item.categoria === 'envio' && (
+                            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-cyan-100 text-cyan-700">
+                              Envío Equipo
+                            </span>
+                          )}
+                          {item.tipo_mov === 'compra_inventario' && item.categoria === 'gasto_extra' && (
+                            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-700">
+                              Gasto Extra
+                            </span>
+                          )}
+                          {item.tipo_mov === 'compra_inventario' && item.categoria !== 'envio' && item.categoria !== 'gasto_extra' && (
+                            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-100 text-indigo-700">
+                              Compra Inv
+                            </span>
+                          )}
+                          {item.tipo_mov === 'retiro' && (
+                            <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${item.socio === 'ysmael' ? 'bg-red-100 text-red-700' : 'bg-purple-100 text-purple-700'}`}>
+                              Retiro: {item.socio?.toUpperCase()}
+                            </span>
+                          )}
+                          {item.tipo_mov === 'aporte_capital' && (
+                            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-100 text-blue-700">
+                              Aporte: {item.socio?.toUpperCase()}
+                            </span>
+                          )}
+                          {item.tipo_mov === 'transferencia' && (
+                            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-100 text-blue-700">
+                              Transferencia
+                            </span>
+                          )}
+                          {item.tipo_mov === 'reembolso' && (
+                            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-700">
+                              Reembolso
+                            </span>
+                          )}
+                          {item.tipo_mov === 'venta' && (
+                            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-700">
+                              Venta
+                            </span>
+                          )}
+                          {item.tipo_mov === 'ajuste' && (
+                            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">
+                              Ajuste manual
+                            </span>
+                          )}
+                          <span className="text-[11px] text-slate-400 font-medium">{fechaStr}</span>
+                        </div>
+
+                        {item.tipo_mov !== 'ajuste' && (
+                          bloqueado ? (
+                            <span
+                              className="w-8 h-8 inline-flex items-center justify-center text-slate-300 dark:text-gray-600 shrink-0"
+                              title="Mes cerrado"
+                            >
+                              <Lock className="w-4 h-4" />
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setDeleteModal({ open: true, item, processing: false })}
+                              aria-label="Eliminar movimiento"
+                              className="w-9 h-9 -mr-1.5 -mt-1 inline-flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-xl transition-colors shrink-0 cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )
+                        )}
+                      </div>
+
+                      <div>
+                        <p className="text-sm font-bold text-slate-900 dark:text-white leading-snug break-words">
+                          {item.concepto || 'Sin descripción'}
+                        </p>
+                        {item.tipo_mov === 'ajuste' && item.ajustador && (
+                          <p className="text-[11px] font-semibold text-slate-400 mt-0.5">
+                            Realizado por {item.ajustador}
+                          </p>
+                        )}
+                        <p className="text-xs text-slate-500 mt-0.5">{cuentaTexto}</p>
+                      </div>
+
+                      <div className="pt-2 border-t border-slate-100 dark:border-gray-800 flex items-end justify-between gap-2 flex-wrap">
+                        <div className="font-black text-sm tabular-nums">
+                          {item.tipo_mov === 'gasto_op' && !item.es_ingreso && (
+                            <span className="text-orange-600">
+                              {item.moneda_original === 'BS'
+                                ? `-Bs ${Number(item.monto_original).toFixed(2)}${item.monto ? ` (≈$${Number(item.monto).toFixed(2)})` : ''}`
+                                : `-$${Number(item.monto).toFixed(2)}`}
+                            </span>
+                          )}
+                          {item.tipo_mov === 'gasto_op' && item.es_ingreso && (
+                            <span className="text-emerald-600">+${Number(item.monto).toFixed(2)}</span>
+                          )}
+                          {item.tipo_mov === 'retiro' && (
+                            <span className="text-red-600">
+                              {item.moneda_original === 'BS'
+                                ? `-Bs ${Number(item.monto_original).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${item.monto ? ` (≈$${Number(item.monto).toFixed(2)})` : ''}`
+                                : `-$${Number(item.monto).toFixed(2)}`}
+                            </span>
+                          )}
+                          {item.tipo_mov === 'aporte_capital' && (
+                            <span className="text-blue-600">
+                              {item.moneda_original === 'BS'
+                                ? `+Bs ${Number(item.monto_original).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${item.monto ? ` (≈$${Number(item.monto).toFixed(2)})` : ''}`
+                                : `+$${Number(item.monto).toFixed(2)}`}
+                            </span>
+                          )}
+                          {item.tipo_mov === 'transferencia' && (
+                            <div>
+                              <span className="text-blue-600">
+                                {fmtMontoMoneda(item.moneda_origen || monedaDeCuenta(item.cuenta_origen), item.monto_origen)}
+                                {item.monto_destino && item.monto_destino !== item.monto_origen && ` → ${fmtMontoMoneda(item.moneda_destino || monedaDeCuenta(item.cuenta_destino), item.monto_destino)}`}
+                              </span>
+                              {Number(item.diferencial_usd) !== 0 && (
+                                <div className={`text-[10px] font-black ${Number(item.diferencial_usd) > 0 ? 'text-emerald-600' : 'text-red-600'}`}>
+                                  {Number(item.diferencial_usd) > 0 ? 'Ganancia' : 'Pérdida'} camb.: {fmtMontoMoneda('USD', Math.abs(Number(item.diferencial_usd)))}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                          {item.tipo_mov === 'reembolso' && (
+                            <span className="text-emerald-600">
+                              {item.moneda_original === 'BS'
+                                ? `+Bs ${Number(item.monto_original).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${item.monto ? ` (≈$${Number(item.monto).toFixed(2)})` : ''}`
+                                : `+$${Number(item.monto).toFixed(2)}`}
+                            </span>
+                          )}
+                          {item.tipo_mov === 'venta' && (
+                            <span className="text-emerald-600">
+                              {item.moneda_original === 'BS'
+                                ? `+Bs ${Number(item.monto_original).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${item.monto ? ` (≈$${Number(item.monto).toFixed(2)})` : ''}`
+                                : `+$${Number(item.monto).toFixed(2)}`}
+                            </span>
+                          )}
+                          {item.tipo_mov === 'compra_inventario' && !item.es_ingreso && (
+                            <span className="text-indigo-600">
+                              {item.moneda_original === 'BS' && item.monto_original != null
+                                ? `-Bs ${Number(item.monto_original).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${item.monto ? ` (≈$${Number(item.monto).toFixed(2)})` : ''}`
+                                : `-$${Number(item.monto).toFixed(2)}`}
+                            </span>
+                          )}
+                          {item.tipo_mov === 'compra_inventario' && item.es_ingreso && (
+                            <span className="text-emerald-600">
+                              {item.moneda_original === 'BS' && item.monto_original != null
+                                ? `+Bs ${Number(item.monto_original).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${item.monto ? ` (≈$${Number(item.monto).toFixed(2)})` : ''}`
+                                : `+$${Number(item.monto).toFixed(2)}`}
+                            </span>
+                          )}
+                          {item.tipo_mov === 'ajuste' && (
+                            <div>
+                              <span className={toNum(item.monto) >= 0 ? 'text-emerald-600' : 'text-red-600'}>
+                                {toNum(item.monto) >= 0 ? '+' : '-'}{fmtMontoMoneda(monedaFiltro, Math.abs(toNum(item.monto)))}
+                              </span>
+                              <div className="text-[10px] text-slate-400 font-semibold">
+                                {fmtMontoMoneda(monedaFiltro, toNum(item.saldo_anterior))} → {fmtMontoMoneda(monedaFiltro, toNum(item.saldo_nuevo))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+
+                        {filtroCuenta !== 'todas' && saldoFila !== undefined && saldoFila !== null && (
+                          <div className="text-right">
+                            <span className="text-[10px] uppercase font-bold text-slate-400 block">Saldo</span>
+                            <span className={`text-xs font-extrabold tabular-nums ${saldoFila < 0 ? 'text-red-600' : 'text-slate-800 dark:text-white'}`}>
+                              {fmtMontoMoneda(monedaFiltro, saldoFila)}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {filtroCuenta !== 'todas' && saldoRastreo && (
+                <div className="p-3.5 bg-slate-50 dark:bg-gray-900 border-t-2 border-slate-200 dark:border-gray-800 flex items-center justify-between gap-2 text-xs">
+                  <div>
+                    <span className="text-slate-500 font-bold block">Saldo Final</span>
+                    <span className="text-[11px] text-slate-400">
+                      Neto: {saldoRastreo.neto >= 0 ? '+' : '-'}{fmtMontoMoneda(monedaFiltro, Math.abs(saldoRastreo.neto))}
+                    </span>
+                  </div>
+                  <span className="text-base font-black text-slate-900 dark:text-white tabular-nums">
+                    {fmtMontoMoneda(monedaFiltro, saldoRastreo.saldoFinal)}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Vista Tabla Escritorio (hidden md:block) */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left text-sm">
               <thead className="bg-slate-50 dark:bg-gray-900 text-slate-500 dark:text-gray-400 text-xs font-bold uppercase tracking-wider border-b border-slate-100 dark:border-gray-800">
                 <tr>
                   <th className="px-4 py-3">Fecha</th>
@@ -1845,7 +2087,7 @@ export default function Movimientos() {
                     <td className="px-4 py-3 text-right text-xs font-black text-slate-500 dark:text-gray-400">
                       Neto: {saldoRastreo.neto >= 0 ? '+' : '-'}{fmtMontoMoneda(monedaFiltro, Math.abs(saldoRastreo.neto))}
                     </td>
-                    <td className="px-4 py-3 text-right text-xs font-black text-slate-800 dark:text-gray-100">
+                    <td className="px-4 py-3 text-right text-xs font-black text-slate-800 dark:text-white">
                       {fmtMontoMoneda(monedaFiltro, saldoRastreo.saldoFinal)}
                     </td>
                     <td className="px-4 py-3" />
@@ -1853,46 +2095,52 @@ export default function Movimientos() {
                 </tfoot>
               )}
             </table>
-          </div>
+            </div>
+          </>
         )}
       </div>
 
-      {/* MODAL DE CONFIRMACIÓN DE BORRADO */}
-      {deleteModal.open && deleteModal.item && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 space-y-4">
-            <div className="w-12 h-12 rounded-full bg-red-100 text-red-600 flex items-center justify-center mx-auto">
-              <Trash2 className="w-6 h-6" />
-            </div>
-            <h3 className="text-lg font-bold text-center text-slate-900">¿Eliminar este movimiento?</h3>
-            <p className="text-xs text-center text-slate-500">
+      {/* MODAL DE CONFIRMACIÓN DE BORRADO (ResponsiveSheet) */}
+      <ResponsiveSheet
+        open={Boolean(deleteModal.open && deleteModal.item)}
+        onClose={() => !deleteModal.processing && setDeleteModal({ open: false, item: null, processing: false })}
+        title="¿Eliminar este movimiento?"
+        icon={Trash2}
+        size="sm"
+        disableBackdropClose={deleteModal.processing}
+        footer={
+          <div className="flex gap-2.5">
+            <button
+              type="button"
+              disabled={deleteModal.processing}
+              onClick={() => setDeleteModal({ open: false, item: null, processing: false })}
+              className="flex-1 min-h-[44px] px-4 py-2.5 bg-gray-200/80 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-800 dark:text-white font-bold rounded-xl text-xs cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={deleteModal.processing}
+              onClick={handleConfirmDelete}
+              className="flex-1 min-h-[44px] px-4 py-2.5 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl text-xs disabled:opacity-50 cursor-pointer"
+            >
+              {deleteModal.processing ? 'Eliminando...' : 'Sí, eliminar'}
+            </button>
+          </div>
+        }
+      >
+        {deleteModal.item && (
+          <div className="space-y-3">
+            <p className="text-sm text-slate-600 dark:text-gray-400 leading-relaxed">
               Esta acción revertirá automáticamente el saldo en la caja afectada.
             </p>
-            <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs space-y-1">
-              <p><span className="font-bold text-slate-700">Concepto:</span> {deleteModal.item.concepto}</p>
-              <p><span className="font-bold text-slate-700">Monto:</span> ${Number(deleteModal.item.monto || deleteModal.item.monto_origen).toFixed(2)}</p>
-            </div>
-            <div className="flex gap-2 pt-2">
-              <button
-                type="button"
-                disabled={deleteModal.processing}
-                onClick={() => setDeleteModal({ open: false, item: null, processing: false })}
-                className="flex-1 px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={deleteModal.processing}
-                onClick={handleConfirmDelete}
-                className="flex-1 px-4 py-2.5 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl text-xs disabled:opacity-50"
-              >
-                {deleteModal.processing ? 'Eliminando...' : 'Sí, eliminar'}
-              </button>
+            <div className="bg-slate-50 dark:bg-gray-800/60 p-3.5 rounded-xl border border-slate-200 dark:border-gray-700 text-xs space-y-1.5">
+              <p><span className="font-bold text-slate-700 dark:text-white">Concepto:</span> {deleteModal.item.concepto}</p>
+              <p><span className="font-bold text-slate-700 dark:text-white">Monto:</span> ${Number(deleteModal.item.monto || deleteModal.item.monto_origen).toFixed(2)}</p>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </ResponsiveSheet>
 
     </div>
   );

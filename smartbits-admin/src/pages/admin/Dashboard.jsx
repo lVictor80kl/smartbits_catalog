@@ -10,18 +10,24 @@ import {
   Clock, AlertCircle, ArrowUpDown, Cpu, HardDrive, MemoryStick, Eye,
   TrendingUp, Truck, Share2, Check
 } from 'lucide-react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import GastosAdicionalesModal from '../../components/GastosAdicionalesModal';
+import ActionSheet from '../../components/ui/ActionSheet';
+import ResponsiveSheet from '../../components/ui/ResponsiveSheet';
 import { tieneEnvioPagado, tienePagoExtra, getCostoTotal } from '../../utils/costos';
 
 const CATALOG_URL = (import.meta.env.VITE_CATALOG_URL || 'https://smartbits-catalog.vercel.app').replace(/\/$/, '');
 
 export default function Dashboard() {
+  const navigate = useNavigate();
   const [laptops, setLaptops] = useState([]);
+  const [mobileActionLaptop, setMobileActionLaptop] = useState(null);
+  const [showHeaderActionsSheet, setShowHeaderActionsSheet] = useState(false);
   const [loading, setLoading] = useState(true);
   const [deletingId, setDeletingId] = useState(null);
   const [duplicatingId, setDuplicatingId] = useState(null);
   const [showFiltersPanel, setShowFiltersPanel] = useState(false);
+  const [showMobileKpis, setShowMobileKpis] = useState(false);
   
   // Vista: tabla o cuadrícula
   const [viewMode, setViewMode] = useState(() => {
@@ -694,49 +700,85 @@ export default function Dashboard() {
           </div>
         </div>
 
-        {/* Botones de acción en móvil: scroll horizontal suave / flex wrap */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0 sm:flex-wrap w-full sm:w-auto">
+        {/* Botón compacto Acciones en móvil (sm:hidden) */}
+        <div className="sm:hidden w-full">
+          <button
+            type="button"
+            onClick={() => setShowHeaderActionsSheet(true)}
+            className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-slate-800 text-white border border-slate-800 dark:border-slate-700 text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer active:scale-[0.99] transition-all"
+          >
+            <MoreVertical className="w-4 h-4" />
+            <span>Acciones</span>
+          </button>
+        </div>
+
+        {/* Botones completos en escritorio (hidden sm:flex) */}
+        <div className="hidden sm:flex sm:items-center sm:flex-wrap gap-2 w-auto">
           <button
             onClick={handleExportPDF}
             disabled={loading || filteredLaptops.length === 0}
-            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-gray-700 bg-white hover:bg-gray-50 border border-gray-300 rounded-xl transition-all shadow-2xs active:scale-[0.98] disabled:opacity-50 shrink-0"
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-gray-700 bg-white hover:bg-gray-50 border border-gray-300 rounded-xl transition-all shadow-2xs active:scale-[0.98] disabled:opacity-50 cursor-pointer"
             title="Exportar listado actual a PDF imprimible"
           >
-            <Download className="w-3.5 h-3.5 text-gray-500" />
-            <span className="hidden xs:inline sm:inline">Exportar PDF</span>
-            <span className="xs:hidden sm:hidden">PDF</span>
+            <Download className="w-3.5 h-3.5 text-gray-500 shrink-0" />
+            <span>Exportar PDF</span>
           </button>
 
           <Link
             to="/admin/components/new"
-            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-purple-700 bg-purple-50 hover:bg-purple-100 border border-purple-200 rounded-xl transition-all shadow-2xs active:scale-[0.98] shrink-0"
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-purple-700 bg-purple-50 hover:bg-purple-100 border border-purple-200 rounded-xl transition-all shadow-2xs active:scale-[0.98]"
           >
-            <Package className="w-3.5 h-3.5" />
+            <Package className="w-3.5 h-3.5 shrink-0" />
             <span>Componente</span>
           </Link>
 
           <Link
             to="/admin/service"
-            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-xl transition-all shadow-2xs active:scale-[0.98] shrink-0"
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-xl transition-all shadow-2xs active:scale-[0.98]"
           >
-            <Wrench className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Servicio Técnico</span>
-            <span className="sm:hidden">Servicio</span>
+            <Wrench className="w-3.5 h-3.5 shrink-0" />
+            <span>Servicio Técnico</span>
           </Link>
 
           <Link
             to="/admin/new"
-            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-brand-600 hover:bg-brand-700 rounded-xl transition-all shadow-sm shadow-brand-600/20 active:scale-[0.98] shrink-0"
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-brand-600 hover:bg-brand-700 rounded-xl transition-all shadow-sm shadow-brand-600/20 active:scale-[0.98]"
           >
-            <PlusCircle className="w-3.5 h-3.5" />
+            <PlusCircle className="w-4 h-4 shrink-0" />
             <span>Añadir</span>
           </Link>
         </div>
       </div>
 
-      {/* 2. Bento Grid: KPIs Ejecutivos e Interactivos Adaptados a Móvil */}
+      {/* 2. Bento Grid: KPIs Ejecutivos e Interactivos (Acordeón colapsado por defecto en móvil para vista rápida) */}
       {!loading && laptops.length > 0 && (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
+        <div className="space-y-2.5">
+          {/* Toggle Acordeón Móvil */}
+          <button
+            type="button"
+            onClick={() => setShowMobileKpis(prev => !prev)}
+            className="md:hidden w-full flex items-center justify-between gap-2 px-3.5 py-2.5 bg-white dark:bg-gray-900 rounded-xl border border-gray-200/80 dark:border-gray-800 shadow-2xs text-left cursor-pointer active:scale-[0.99] transition-all"
+            aria-expanded={showMobileKpis}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-xs font-bold text-gray-800 dark:text-white shrink-0">
+                Resumen e Inventario
+              </span>
+              <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/80 px-2 py-0.5 rounded-md tabular-nums shrink-0">
+                {stats.disponiblesCount}/{stats.total} disp.
+              </span>
+              <span className="text-[11px] font-bold text-gray-600 dark:text-gray-400 tabular-nums truncate">
+                ${(valorDisplayMode === 'total' ? stats.costoInvTotal : stats.costoInvDisponibles).toLocaleString('en-US', { maximumFractionDigits: 0 })}
+              </span>
+            </div>
+            {showMobileKpis ? (
+              <ChevronUp className="w-4 h-4 text-gray-400 shrink-0" />
+            ) : (
+              <ChevronDown className="w-4 h-4 text-gray-400 shrink-0" />
+            )}
+          </button>
+
+          <div className={`${showMobileKpis ? 'grid' : 'hidden'} md:grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5`}>
           {/* Tarjeta 1: Total Equipos */}
           <div 
             onClick={() => clearAllFilters()}
@@ -897,6 +939,7 @@ export default function Dashboard() {
                 <span>Ganancia total: +${(valorDisplayMode === 'total' ? stats.gananciaTotal : stats.gananciaDisponibles).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
               </div>
             </div>
+          </div>
           </div>
         </div>
       )}
@@ -1426,8 +1469,8 @@ export default function Dashboard() {
                   </div>
 
                   {/* Fila intermedia: Especificaciones técnicas */}
-                  <div className="ml-6 flex items-center gap-1.5 text-[11px] text-gray-600 flex-wrap">
-                    <span className="font-medium text-gray-800 truncate max-w-[150px]">{laptop.cpu || 'Sin CPU'}</span>
+                  <div className="ml-6 flex items-center gap-1.5 text-[11px] text-gray-600 flex-wrap min-w-0">
+                    <span className="font-medium text-gray-800 break-words">{laptop.cpu || 'Sin CPU'}</span>
                     <span>•</span>
                     <span className="bg-gray-100 px-1.5 py-0.2 rounded font-medium">{laptop.ram || '—'}</span>
                     <span>•</span>
@@ -1441,36 +1484,37 @@ export default function Dashboard() {
                   </div>
 
                   {/* Fila inferior: Precio, Costo y Acciones */}
-                  <div className="ml-6 pt-1.5 border-t border-gray-100 flex items-center justify-between">
+                  <div className="ml-6 pt-2 border-t border-gray-100 flex items-center justify-between gap-2">
                     <div>
                       {laptop.en_oferta ? (
                         <div className="flex items-baseline gap-1.5">
-                          <span className="font-black text-orange-600 text-sm">${laptop.precio_oferta}</span>
-                          <span className="text-[10px] text-gray-400 line-through">${laptop.precio}</span>
+                          <span className="font-black text-orange-600 text-base tabular-nums">${laptop.precio_oferta}</span>
+                          <span className="text-xs text-gray-400 line-through tabular-nums">${laptop.precio}</span>
                         </div>
                       ) : (
-                        <div className="font-extrabold text-gray-900 text-sm">${laptop.precio}</div>
+                        <div className="font-extrabold text-gray-900 text-base tabular-nums">${laptop.precio}</div>
                       )}
-                      <div className="text-[10px] text-gray-400 font-medium">
+                      <div className="text-[11px] text-gray-400 font-medium tabular-nums">
                         Costo: ${Number(getCostoTotal(laptop) || 0).toFixed(2)}
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1.5">
                       <Link
                         to={`/admin/edit/${laptop.id}`}
-                        className="p-1.5 text-gray-500 hover:text-brand-600 hover:bg-brand-50 rounded-lg transition-colors"
+                        className="w-10 h-10 flex items-center justify-center text-gray-600 hover:text-brand-600 hover:bg-brand-50 rounded-xl transition-colors"
                         title="Editar equipo"
+                        aria-label={`Editar ${laptop.modelo}`}
                       >
                         <Edit className="w-4 h-4" />
                       </Link>
                       <button
                         type="button"
-                        onClick={(e) => toggleActionMenu(laptop, e)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold rounded-xl border border-gray-200 bg-white text-gray-700 shadow-2xs hover:bg-gray-50 active:scale-[0.98]"
+                        onClick={() => setMobileActionLaptop(laptop)}
+                        className="min-h-[40px] inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold rounded-xl border border-gray-200 bg-white text-gray-700 shadow-2xs hover:bg-gray-50 active:scale-[0.98] cursor-pointer"
                       >
                         <span>Opciones</span>
-                        <MoreVertical className="w-3.5 h-3.5 text-gray-500" />
+                        <MoreVertical className="w-4 h-4 text-gray-500" />
                       </button>
                     </div>
                   </div>
@@ -1807,15 +1851,21 @@ export default function Dashboard() {
                     <div className="flex items-center gap-1">
                       <Link
                         to={`/admin/edit/${laptop.id}`}
-                        className="p-1.5 text-gray-500 hover:text-brand-600 hover:bg-brand-50 rounded-lg transition-colors"
+                        className="w-9 h-9 flex items-center justify-center text-gray-500 hover:text-brand-600 hover:bg-brand-50 rounded-lg transition-colors"
                         title="Editar"
                       >
                         <Edit className="w-4 h-4" />
                       </Link>
                       <button
                         type="button"
-                        onClick={(e) => toggleActionMenu(laptop, e)}
-                        className="p-1.5 text-gray-500 hover:text-gray-800 hover:bg-gray-100 rounded-lg transition-colors"
+                        onClick={(e) => {
+                          if (window.innerWidth < 768) {
+                            setMobileActionLaptop(laptop);
+                          } else {
+                            toggleActionMenu(laptop, e);
+                          }
+                        }}
+                        className="w-9 h-9 flex items-center justify-center text-gray-500 hover:text-gray-800 hover:bg-gray-100 rounded-lg transition-colors cursor-pointer"
                         title="Opciones"
                       >
                         <MoreVertical className="w-4 h-4" />
@@ -1832,8 +1882,8 @@ export default function Dashboard() {
         {hasMore && (
           <div className="p-4 sm:p-5 bg-gray-50/70 dark:bg-gray-900 border-t border-gray-100 dark:border-gray-800 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
             <p className="text-gray-500 dark:text-gray-400 font-medium text-center sm:text-left">
-              Mostrando <span className="font-bold text-gray-900 dark:text-gray-100">{displayedLaptops.length}</span> de{' '}
-              <span className="font-bold text-gray-900 dark:text-gray-100">{filteredLaptops.length}</span> equipos
+              Mostrando <span className="font-bold text-gray-900 dark:text-white">{displayedLaptops.length}</span> de{' '}
+              <span className="font-bold text-gray-900 dark:text-white">{filteredLaptops.length}</span> equipos
               {remainingCount > 0 && (
                 <span className="text-gray-400 dark:text-gray-500 ml-1">({remainingCount} restante{remainingCount !== 1 ? 's' : ''})</span>
               )}
@@ -1843,7 +1893,7 @@ export default function Dashboard() {
                 <button
                   type="button"
                   onClick={handleCollapse}
-                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 bg-white dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-750 text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-700 rounded-xl font-medium transition-colors cursor-pointer text-xs"
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 bg-white dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-750 text-gray-700 dark:text-white border border-gray-200 dark:border-gray-700 rounded-xl font-medium transition-colors cursor-pointer text-xs"
                   title="Volver a mostrar solo los primeros 30"
                 >
                   <ChevronUp className="w-4 h-4" />
@@ -1862,7 +1912,7 @@ export default function Dashboard() {
                 <button
                   type="button"
                   onClick={() => setVisibleCount(filteredLaptops.length)}
-                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 bg-white dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-750 text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-700 rounded-xl font-medium transition-colors cursor-pointer text-xs"
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 bg-white dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-750 text-gray-700 dark:text-white border border-gray-200 dark:border-gray-700 rounded-xl font-medium transition-colors cursor-pointer text-xs"
                 >
                   Mostrar todos ({filteredLaptops.length})
                 </button>
@@ -1874,7 +1924,7 @@ export default function Dashboard() {
         {!hasMore && filteredLaptops.length > ITEMS_PER_PAGE && (
           <div className="p-4 sm:p-5 bg-gray-50/70 dark:bg-gray-900 border-t border-gray-100 dark:border-gray-800 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
             <p className="text-gray-500 dark:text-gray-400 font-medium text-center sm:text-left">
-              Has llegado al final • Mostrando los <span className="font-bold text-gray-900 dark:text-gray-100">{filteredLaptops.length}</span> equipos
+              Has llegado al final • Mostrando los <span className="font-bold text-gray-900 dark:text-white">{filteredLaptops.length}</span> equipos
             </p>
             <button
               type="button"
@@ -1890,7 +1940,7 @@ export default function Dashboard() {
 
       {/* 5. Dock Flotante de Acciones Masivas (Posicionado sobre el menú móvil inferior) */}
       {selectedIds.length > 0 && (
-        <div className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-40 bg-gray-950/95 backdrop-blur-md text-white px-4 sm:px-5 py-2.5 sm:py-3 rounded-2xl shadow-2xl border border-gray-800 flex items-center justify-between gap-2.5 sm:gap-4 max-w-[95%] sm:max-w-md w-auto animate-in fade-in slide-in-from-bottom-4 duration-200">
+        <div className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-6 left-1/2 -translate-x-1/2 z-40 bg-gray-950/95 backdrop-blur-md text-white px-3.5 sm:px-5 py-2.5 sm:py-3 rounded-2xl shadow-2xl border border-gray-800 flex items-center justify-between gap-2 sm:gap-4 w-[calc(100%-1.5rem)] sm:w-auto max-w-md animate-in fade-in slide-in-from-bottom-4 duration-200">
           <div className="flex items-center gap-1.5 pr-2 border-r border-gray-800 shrink-0">
             <span className="w-2 h-2 rounded-full bg-brand-400 animate-pulse" />
             <span className="text-xs font-bold">
@@ -1957,147 +2007,226 @@ export default function Dashboard() {
         />
       )}
 
-      {/* 7. Modal de Confirmación de Eliminación */}
-      {showDeleteModal.show && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 sm:p-8 animate-in zoom-in-95 duration-200 border border-gray-100">
-            <div className="w-14 h-14 bg-rose-100 rounded-2xl flex items-center justify-center mx-auto mb-5 text-rose-600">
-              <Trash2 className="w-7 h-7" />
-            </div>
-
-            <h3 className="text-xl font-bold text-center text-gray-900 mb-2">
-              {showDeleteModal.ids.length === 1 ? '¿Eliminar equipo?' : '¿Eliminar selección?'}
-            </h3>
-
-            <p className="text-gray-500 text-center text-xs sm:text-sm mb-6 leading-relaxed">
-              Estás a punto de eliminar {showDeleteModal.ids.length === 1 ? 'un equipo' : `${showDeleteModal.ids.length} equipos`}.
-              Esta acción es permanente y no se podrá revertir.
-            </p>
-
-            <div className="bg-gray-50 rounded-xl p-3.5 mb-6 max-h-32 overflow-y-auto border border-gray-200/70 text-xs">
-              <p className="font-bold text-gray-400 uppercase tracking-widest mb-1">Elementos:</p>
-              <p className="text-gray-700 font-medium leading-normal">{showDeleteModal.names}</p>
-            </div>
-
-            <div className="flex gap-3">
-              <button
-                onClick={() => setShowDeleteModal({ show: false, ids: [], names: '' })}
-                className="flex-1 px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold rounded-xl text-xs sm:text-sm transition-colors"
-              >
-                Cancelar
-              </button>
-              <button
-                onClick={confirmDelete}
-                disabled={deletingId !== null}
-                className="flex-1 px-4 py-2.5 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl text-xs sm:text-sm transition-colors flex items-center justify-center gap-2 shadow-sm shadow-rose-600/20"
-              >
-                {deletingId !== null ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-                {showDeleteModal.ids.length === 1 ? 'Sí, eliminar' : 'Sí, eliminar todos'}
-              </button>
-            </div>
+      {/* 7. Modal de Confirmación de Eliminación (ResponsiveSheet) */}
+      <ResponsiveSheet
+        open={showDeleteModal.show}
+        onClose={() => setShowDeleteModal({ show: false, ids: [], names: '' })}
+        title={showDeleteModal.ids.length === 1 ? '¿Eliminar equipo?' : '¿Eliminar selección?'}
+        icon={Trash2}
+        size="sm"
+        zIndexClass="z-[100]"
+        footer={
+          <div className="flex gap-3">
+            <button
+              type="button"
+              onClick={() => setShowDeleteModal({ show: false, ids: [], names: '' })}
+              className="flex-1 min-h-[44px] px-4 py-2.5 bg-gray-200/80 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-800 dark:text-white font-bold rounded-xl text-sm transition-colors cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={confirmDelete}
+              disabled={deletingId !== null}
+              className="flex-1 min-h-[44px] px-4 py-2.5 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl text-sm transition-colors flex items-center justify-center gap-2 shadow-sm cursor-pointer disabled:opacity-50"
+            >
+              {deletingId !== null ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+              {showDeleteModal.ids.length === 1 ? 'Sí, eliminar' : 'Sí, eliminar todos'}
+            </button>
           </div>
+        }
+      >
+        <p className="text-gray-600 dark:text-gray-400 text-sm mb-4 leading-relaxed">
+          Estás a punto de eliminar {showDeleteModal.ids.length === 1 ? 'un equipo' : `${showDeleteModal.ids.length} equipos`}.
+          Esta acción es permanente y no se podrá revertir.
+        </p>
+
+        <div className="bg-gray-50 dark:bg-gray-800/60 rounded-xl p-3.5 max-h-36 overflow-y-auto border border-gray-200/70 dark:border-gray-700 text-xs">
+          <p className="font-bold text-gray-400 uppercase tracking-widest mb-1">Elementos:</p>
+          <p className="text-gray-800 dark:text-white font-medium leading-normal">{showDeleteModal.names}</p>
         </div>
-      )}
+      </ResponsiveSheet>
 
-      {/* 8. Modal de Oferta Rápida */}
-      {modalOferta.open && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 space-y-4 animate-in zoom-in-95 duration-150 border border-gray-100">
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
-                <div className="p-1.5 bg-orange-100 text-orange-600 rounded-lg">
-                  <Flame className="w-5 h-5 fill-orange-500/20" />
-                </div>
-                <span>Oferta Promocional</span>
-              </h3>
-              <button
-                type="button"
-                onClick={() => setModalOferta({ open: false, laptop: null, en_oferta: false, precio_oferta: '', etiqueta_oferta: '', saving: false })}
-                className="p-1 text-gray-400 hover:text-gray-600 rounded-lg"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+      {/* 8. Modal de Oferta Rápida (ResponsiveSheet) */}
+      <ResponsiveSheet
+        open={modalOferta.open}
+        onClose={() => setModalOferta({ open: false, laptop: null, en_oferta: false, precio_oferta: '', etiqueta_oferta: '', saving: false })}
+        title="Oferta Promocional"
+        subtitle={modalOferta.laptop ? `${modalOferta.laptop.modelo} · Precio regular: $${modalOferta.laptop.precio} USD` : undefined}
+        icon={Flame}
+        size="sm"
+        footer={
+          <div className="flex gap-3">
+            <button
+              type="button"
+              onClick={() => setModalOferta({ open: false, laptop: null, en_oferta: false, precio_oferta: '', etiqueta_oferta: '', saving: false })}
+              className="flex-1 min-h-[44px] px-4 py-2.5 bg-gray-200/80 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-800 dark:text-white font-bold rounded-xl text-sm cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              form="dashboard-oferta-form"
+              disabled={modalOferta.saving}
+              className="flex-1 min-h-[44px] px-4 py-2.5 bg-orange-600 hover:bg-orange-700 text-white font-bold rounded-xl text-sm disabled:opacity-50 flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+            >
+              {modalOferta.saving ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+              {modalOferta.saving ? 'Guardando...' : 'Guardar Oferta'}
+            </button>
+          </div>
+        }
+      >
+        <form id="dashboard-oferta-form" onSubmit={handleGuardarOferta} className="space-y-4">
+          <div className="flex items-center justify-between p-3.5 bg-orange-50 rounded-xl border border-orange-200">
+            <span className="text-sm font-bold text-orange-950">Activar Oferta en Catálogo</span>
+            <label className="relative inline-flex items-center cursor-pointer">
+              <input
+                type="checkbox"
+                checked={modalOferta.en_oferta}
+                onChange={(e) => setModalOferta(p => ({ ...p, en_oferta: e.target.checked }))}
+                className="sr-only peer"
+              />
+              <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-orange-600"></div>
+            </label>
+          </div>
 
-            <p className="text-xs text-gray-500">
-              Equipo: <span className="font-bold text-gray-800">{modalOferta.laptop?.modelo}</span> (Precio regular: ${modalOferta.laptop?.precio} USD)
-            </p>
-
-            <form onSubmit={handleGuardarOferta} className="space-y-4">
-              <div className="flex items-center justify-between p-3 bg-orange-50 rounded-xl border border-orange-200">
-                <span className="text-xs font-bold text-orange-950">Activar Oferta en Catálogo</span>
-                <label className="relative inline-flex items-center cursor-pointer">
+          {modalOferta.en_oferta && (
+            <div className="space-y-3.5 pt-1">
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">Precio Promocional ($USD)</label>
+                <div className="relative">
+                  <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-orange-600 font-bold">$</span>
                   <input
-                    type="checkbox"
-                    checked={modalOferta.en_oferta}
-                    onChange={(e) => setModalOferta(p => ({ ...p, en_oferta: e.target.checked }))}
-                    className="sr-only peer"
+                    type="number" step="0.01" min="0"
+                    placeholder="0.00"
+                    value={modalOferta.precio_oferta}
+                    onChange={e => setModalOferta(p => ({ ...p, precio_oferta: e.target.value }))}
+                    className="w-full pl-7 pr-3 py-2.5 border border-gray-300 rounded-xl text-sm font-bold text-gray-900 focus:ring-2 focus:ring-orange-500 outline-none"
+                    required={modalOferta.en_oferta}
                   />
-                  <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-orange-600"></div>
-                </label>
+                </div>
               </div>
 
-              {modalOferta.en_oferta && (
-                <div className="space-y-3 pt-2">
-                  <div>
-                    <label className="block text-xs font-bold text-gray-700 mb-1">Precio Promocional ($USD)</label>
-                    <div className="relative">
-                      <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-orange-600 font-bold">$</span>
-                      <input
-                        type="number" step="0.01" min="0"
-                        placeholder="0.00"
-                        value={modalOferta.precio_oferta}
-                        onChange={e => setModalOferta(p => ({ ...p, precio_oferta: e.target.value }))}
-                        className="w-full pl-7 pr-3 py-2 border border-gray-300 rounded-xl text-sm font-bold text-gray-900 focus:ring-2 focus:ring-orange-500 outline-none"
-                        required={modalOferta.en_oferta}
-                      />
-                    </div>
-                  </div>
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">Texto del Badge (Opcional)</label>
+                <input
+                  type="text"
+                  placeholder="Ej: OFERTA IMPERDIBLE, 15% OFF..."
+                  value={modalOferta.etiqueta_oferta}
+                  onChange={e => setModalOferta(p => ({ ...p, etiqueta_oferta: e.target.value }))}
+                  className="w-full px-3 py-2.5 border border-gray-300 rounded-xl text-sm focus:ring-2 focus:ring-orange-500 outline-none"
+                />
+                <p className="text-[11px] text-gray-500 mt-1">Si lo dejas en blanco se mostrará el porcentaje calculado (ej. -15% OFF).</p>
+              </div>
 
-                  <div>
-                    <label className="block text-xs font-bold text-gray-700 mb-1">Texto del Badge (Opcional)</label>
-                    <input
-                      type="text"
-                      placeholder="Ej: OFERTA IMPERDIBLE, 15% OFF, PRECIO ESPECIAL..."
-                      value={modalOferta.etiqueta_oferta}
-                      onChange={e => setModalOferta(p => ({ ...p, etiqueta_oferta: e.target.value }))}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-xl text-sm focus:ring-2 focus:ring-orange-500 outline-none"
-                    />
-                    <p className="text-[11px] text-gray-500 mt-1">Si lo dejas en blanco se mostrará el porcentaje calculado (ej. -15% OFF).</p>
-                  </div>
-
-                  {Number(modalOferta.laptop?.precio) > 0 && Number(modalOferta.precio_oferta) > 0 && (
-                    <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex justify-between items-center text-xs">
-                      <span className="font-bold text-slate-700">Badge a mostrar:</span>
-                      <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-gradient-to-r from-red-600 to-orange-500 text-white">
-                        {modalOferta.etiqueta_oferta.trim() || `-${Math.round(((Number(modalOferta.laptop?.precio) - Number(modalOferta.precio_oferta)) / Number(modalOferta.laptop?.precio)) * 100)}% OFF`}
-                      </span>
-                    </div>
-                  )}
+              {Number(modalOferta.laptop?.precio) > 0 && Number(modalOferta.precio_oferta) > 0 && (
+                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex justify-between items-center text-xs">
+                  <span className="font-bold text-slate-700">Badge a mostrar:</span>
+                  <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-gradient-to-r from-red-600 to-orange-500 text-white">
+                    {modalOferta.etiqueta_oferta.trim() || `-${Math.round(((Number(modalOferta.laptop?.precio) - Number(modalOferta.precio_oferta)) / Number(modalOferta.laptop?.precio)) * 100)}% OFF`}
+                  </span>
                 </div>
               )}
+            </div>
+          )}
+        </form>
+      </ResponsiveSheet>
 
-              <div className="flex gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setModalOferta({ open: false, laptop: null, en_oferta: false, precio_oferta: '', etiqueta_oferta: '', saving: false })}
-                  className="flex-1 px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold rounded-xl text-xs sm:text-sm"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={modalOferta.saving}
-                  className="flex-1 px-4 py-2.5 bg-orange-600 hover:bg-orange-700 text-white font-bold rounded-xl text-xs sm:text-sm disabled:opacity-50 flex items-center justify-center gap-2 shadow-sm shadow-orange-600/20"
-                >
-                  {modalOferta.saving ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-                  {modalOferta.saving ? 'Guardando...' : 'Guardar Oferta'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {/* ActionSheet Móvil de Acciones del Header */}
+      <ActionSheet
+        open={showHeaderActionsSheet}
+        onClose={() => setShowHeaderActionsSheet(false)}
+        title="Acciones de Inventario"
+        actions={[
+          {
+            key: 'new-laptop',
+            label: 'Añadir Laptop',
+            icon: PlusCircle,
+            onClick: () => navigate('/admin/new'),
+          },
+          {
+            key: 'export-pdf',
+            label: 'Exportar PDF',
+            icon: Download,
+            disabled: loading || filteredLaptops.length === 0,
+            onClick: handleExportPDF,
+          },
+          {
+            key: 'new-component',
+            label: 'Añadir Componente',
+            icon: Package,
+            onClick: () => navigate('/admin/components/new'),
+          },
+          {
+            key: 'service',
+            label: 'Servicio Técnico',
+            icon: Wrench,
+            onClick: () => navigate('/admin/service'),
+          },
+        ]}
+      />
+
+      {/* ActionSheet Móvil de Laptop */}
+      <ActionSheet
+        open={Boolean(mobileActionLaptop)}
+        onClose={() => setMobileActionLaptop(null)}
+        title={mobileActionLaptop?.modelo || 'Opciones'}
+        actions={mobileActionLaptop ? [
+          {
+            key: 'edit',
+            label: 'Editar equipo',
+            icon: Edit,
+            onClick: () => navigate(`/admin/edit/${mobileActionLaptop.id}`),
+          },
+          {
+            key: 'offer',
+            label: mobileActionLaptop.en_oferta ? 'Editar oferta' : 'Poner en oferta',
+            badge: mobileActionLaptop.en_oferta ? 'Activa' : null,
+            icon: Flame,
+            onClick: () => setModalOferta({
+              open: true,
+              laptop: mobileActionLaptop,
+              en_oferta: Boolean(mobileActionLaptop.en_oferta),
+              precio_oferta: mobileActionLaptop.precio_oferta ? mobileActionLaptop.precio_oferta.toString() : (mobileActionLaptop.precio ? Math.round(Number(mobileActionLaptop.precio) * 0.85).toString() : ''),
+              etiqueta_oferta: mobileActionLaptop.etiqueta_oferta || '',
+              saving: false,
+            }),
+          },
+          {
+            key: 'duplicate',
+            label: 'Duplicar equipo',
+            icon: Copy,
+            disabled: duplicatingId === mobileActionLaptop.id || duplicatingId === 'bulk',
+            onClick: () => handleDuplicateLaptops([mobileActionLaptop.id]),
+          },
+          {
+            key: 'gastos',
+            label: 'Gastos / Envío',
+            icon: Banknote,
+            onClick: () => setGastosModalLaptop(mobileActionLaptop),
+          },
+          {
+            key: 'delivery',
+            label: 'Nota de entrega',
+            icon: FileText,
+            onClick: () => navigate(`/admin/delivery/${mobileActionLaptop.id}`),
+          },
+          !mobileActionLaptop.borrador ? {
+            key: 'copy',
+            label: 'Copiar enlace del catálogo',
+            icon: Share2,
+            onClick: () => handleCopyCatalogLink(mobileActionLaptop),
+          } : null,
+          {
+            key: 'delete',
+            label: 'Eliminar equipo',
+            icon: Trash2,
+            variant: 'danger',
+            disabled: deletingId === mobileActionLaptop.id || deletingId === 'bulk',
+            onClick: () => handleDeleteClick(mobileActionLaptop.id, mobileActionLaptop.modelo),
+          },
+        ] : []}
+      />
 
       {/* 9. Dropdown Flotante de Acciones (Portal en document.body) */}
       {activeMenu && createPortal(
@@ -2241,7 +2370,7 @@ export default function Dashboard() {
 
       {/* Toast de enlace copiado */}
       {copiedToast && createPortal(
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[10000] flex items-center gap-2 bg-gray-900 text-white text-sm font-semibold px-4 py-2.5 rounded-full shadow-2xl animate-in fade-in slide-in-from-bottom-2 duration-200 pointer-events-none">
+        <div className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-6 left-1/2 -translate-x-1/2 z-[10000] flex items-center gap-2 bg-gray-900 text-white text-sm font-semibold px-4 py-2.5 rounded-full shadow-2xl animate-in fade-in slide-in-from-bottom-2 duration-200 pointer-events-none whitespace-nowrap">
           <Check className="w-4 h-4 text-emerald-400" />
           ¡Enlace del catálogo copiado!
         </div>,

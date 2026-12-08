@@ -4,14 +4,17 @@ import { collection, onSnapshot, query, orderBy, deleteDoc, doc, addDoc } from '
 import { db } from '../../firebase';
 import {
   PlusCircle, Edit, Trash2, Loader2, FileText, MoreVertical,
-  Flame, Copy, Banknote, X
+  Flame, Copy, Banknote, X, SlidersHorizontal, Search
 } from 'lucide-react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import GastosAdicionalesModal from '../../components/GastosAdicionalesModal';
 import OfertaModal from '../../components/OfertaModal';
+import ActionSheet from '../../components/ui/ActionSheet';
+import ResponsiveSheet from '../../components/ui/ResponsiveSheet';
 import { tieneEnvioPagado, tienePagoExtra, getCostoTotal } from '../../utils/costos';
 
 export default function ComponentsDashboard() {
+  const navigate = useNavigate();
   const [components, setComponents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [deletingId, setDeletingId] = useState(null);
@@ -23,6 +26,8 @@ export default function ComponentsDashboard() {
   const [searchTerm, setSearchTerm] = useState('');
   const [priceSort, setPriceSort] = useState('asc');
   const [selectedIds, setSelectedIds] = useState([]);
+  const [showMobileFilters, setShowMobileFilters] = useState(false);
+  const [mobileActionComp, setMobileActionComp] = useState(null);
 
   // Parámetro de URL para resaltar / localizar componente desde Compras u otros módulos
   const [searchParams, setSearchParams] = useSearchParams();
@@ -319,19 +324,19 @@ export default function ComponentsDashboard() {
       )}
 
       {/* 1. Header Principal */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-4 sm:p-6 rounded-2xl border border-gray-200/80 shadow-xs">
-        <div>
+      <div className="flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3 sm:gap-4 bg-white p-4 sm:p-6 rounded-2xl border border-gray-200/80 shadow-xs">
+        <div className="min-w-0">
           <h1 className="text-xl sm:text-2xl font-black text-gray-900 tracking-tight">Inventario de Componentes</h1>
           <p className="text-gray-500 text-xs font-medium mt-1">
             {loading ? 'Cargando componentes...' : `${filteredComponents.length} de ${components.length} componentes mostrados`}
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 shrink-0">
           <Link
             to="/admin/components/new"
-            className="bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded-xl font-bold transition-all flex items-center gap-2 shadow-sm text-sm"
+            className="w-full sm:w-auto justify-center min-h-[44px] bg-purple-600 hover:bg-purple-700 text-white px-4 py-2.5 rounded-xl font-bold transition-all flex items-center gap-2 shadow-sm text-sm"
           >
-            <PlusCircle className="w-4 h-4" />
+            <PlusCircle className="w-4 h-4 shrink-0" />
             Añadir Componente
           </Link>
         </div>
@@ -339,87 +344,138 @@ export default function ComponentsDashboard() {
 
       {/* 2. Filtros y Búsqueda */}
       <div className="bg-white rounded-2xl shadow-xs border border-gray-200/80 overflow-hidden">
-        {!loading && components.length > 0 && (
-          <div className="bg-gray-50/60 dark:bg-gray-900 border-b border-gray-200/80 dark:border-gray-800 px-6 py-4 flex flex-wrap items-end gap-4">
-            <div className="flex flex-col flex-1 min-w-[200px]">
-              <label className="text-xs font-semibold text-gray-400 uppercase mb-1.5 tracking-wider">Buscar</label>
-              <input
-                type="text"
-                placeholder="Ej: Kingston, DDR4, SSD..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="px-3 py-1.5 bg-white border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-none transition-all"
-              />
-            </div>
+        {!loading && components.length > 0 && (() => {
+          const activeFilterCount =
+            (filterTipo !== 'Todos' ? 1 : 0) +
+            (filterBorrador !== 'Todos' ? 1 : 0) +
+            (filterDisp !== 'Todas' ? 1 : 0) +
+            (priceSort !== 'asc' ? 1 : 0);
 
-            <div className="flex flex-col">
-              <label className="text-xs font-semibold text-gray-400 uppercase mb-1.5 tracking-wider">Tipo</label>
-              <select
-                value={filterTipo}
-                onChange={(e) => setFilterTipo(e.target.value)}
-                className="px-3 py-1.5 bg-white border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-none transition-all"
-              >
-                {tipos.map(t => <option key={t} value={t}>{t}</option>)}
-              </select>
-            </div>
+          return (
+            <div className="bg-gray-50/60 dark:bg-gray-900 border-b border-gray-200/80 dark:border-gray-800 p-3.5 sm:px-6 sm:py-4 space-y-3">
+              {/* Fila principal: Buscador + botón Filtros (móvil) + Solo Ofertas */}
+              <div className="flex flex-col md:flex-row md:flex-wrap md:items-end gap-3 md:gap-4">
+                <div className="flex items-center gap-2 flex-1 min-w-0">
+                  <div className="flex flex-col flex-1 min-w-0">
+                    <label className="hidden md:block text-xs font-semibold text-gray-400 uppercase mb-1.5 tracking-wider">Buscar</label>
+                    <div className="relative">
+                      <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        placeholder="Buscar: Kingston, DDR4, SSD..."
+                        value={searchTerm}
+                        onChange={(e) => setSearchTerm(e.target.value)}
+                        className="w-full pl-9 pr-3 py-2 md:py-1.5 bg-white border border-gray-200 rounded-xl md:rounded-lg text-sm focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-none transition-all"
+                      />
+                    </div>
+                  </div>
 
-            <div className="flex flex-col">
-              <label className="text-xs font-semibold text-gray-400 uppercase mb-1.5 tracking-wider">Estado</label>
-              <select
-                value={filterBorrador}
-                onChange={(e) => setFilterBorrador(e.target.value)}
-                className="px-3 py-1.5 bg-white border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-none transition-all font-medium"
-              >
-                <option value="Todos">Todos ({components.length})</option>
-                <option value="Publicados">Publicados ({components.filter(c => !(c.borrador === true || c.borrador === 'true')).length})</option>
-                <option value="Borradores">Borradores ({components.filter(c => c.borrador === true || c.borrador === 'true').length})</option>
-              </select>
-            </div>
+                  {/* Botón toggle de filtros en móvil */}
+                  <button
+                    type="button"
+                    onClick={() => setShowMobileFilters(prev => !prev)}
+                    className={`md:hidden min-h-[44px] px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer ${
+                      showMobileFilters || activeFilterCount > 0
+                        ? 'bg-purple-600 text-white border-purple-600'
+                        : 'bg-white text-gray-700 border-gray-200'
+                    }`}
+                  >
+                    <SlidersHorizontal className="w-4 h-4" />
+                    <span>Filtros</span>
+                    {activeFilterCount > 0 && (
+                      <span className="px-1.5 py-0.5 text-[10px] font-extrabold rounded-full bg-white/20 text-white">
+                        {activeFilterCount}
+                      </span>
+                    )}
+                  </button>
+                </div>
 
-            <div className="flex flex-col">
-              <label className="text-xs font-semibold text-gray-400 uppercase mb-1.5 tracking-wider">Disponibilidad</label>
-              <select
-                value={filterDisp}
-                onChange={(e) => setFilterDisp(e.target.value)}
-                className="px-3 py-1.5 bg-white border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-none"
-              >
-                <option value="Todas">Todas</option>
-                <option value="Disponible">Disponible</option>
-                <option value="Coming soon">Coming soon</option>
-                <option value="No disponible">No disponible</option>
-              </select>
-            </div>
+                {/* Selects: siempre visibles en md+, desplegables en móvil */}
+                <div className={`${showMobileFilters ? 'grid' : 'hidden'} md:contents grid-cols-2 gap-2.5`}>
+                  <div className="flex flex-col min-w-0">
+                    <label className="text-xs font-semibold text-gray-400 uppercase mb-1 tracking-wider">Tipo</label>
+                    <select
+                      value={filterTipo}
+                      onChange={(e) => setFilterTipo(e.target.value)}
+                      className="w-full px-3 py-2 md:py-1.5 bg-white border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-none transition-all"
+                    >
+                      {tipos.map(t => <option key={t} value={t}>{t}</option>)}
+                    </select>
+                  </div>
 
-            <div className="flex flex-col">
-              <label className="text-xs font-semibold text-gray-400 uppercase mb-1.5 tracking-wider">Precio</label>
-              <select
-                value={priceSort}
-                onChange={(e) => setPriceSort(e.target.value)}
-                className="px-3 py-1.5 bg-white border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-none"
-              >
-                <option value="asc">Menor a mayor</option>
-                <option value="desc">Mayor a menor</option>
-              </select>
-            </div>
+                  <div className="flex flex-col min-w-0">
+                    <label className="text-xs font-semibold text-gray-400 uppercase mb-1 tracking-wider">Estado</label>
+                    <select
+                      value={filterBorrador}
+                      onChange={(e) => setFilterBorrador(e.target.value)}
+                      className="w-full px-3 py-2 md:py-1.5 bg-white border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-none transition-all font-medium"
+                    >
+                      <option value="Todos">Todos ({components.length})</option>
+                      <option value="Publicados">Publicados ({components.filter(c => !(c.borrador === true || c.borrador === 'true')).length})</option>
+                      <option value="Borradores">Borradores ({components.filter(c => c.borrador === true || c.borrador === 'true').length})</option>
+                    </select>
+                  </div>
 
-            {/* Toggle Solo Ofertas */}
-            <div className="flex items-center gap-2 pb-1.5">
-              <button
-                type="button"
-                onClick={() => setFilterOfertasOnly(!filterOfertasOnly)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${filterOfertasOnly
-                    ? 'bg-orange-100 text-orange-800 border-orange-300'
-                    : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
-                  }`}
-              >
-                <Flame className={`w-3.5 h-3.5 ${filterOfertasOnly ? 'text-orange-600 fill-orange-500' : 'text-gray-400'}`} />
-                <span>Solo Ofertas</span>
-              </button>
-            </div>
-          </div>
-        )}
+                  <div className="flex flex-col min-w-0">
+                    <label className="text-xs font-semibold text-gray-400 uppercase mb-1 tracking-wider">Disponibilidad</label>
+                    <select
+                      value={filterDisp}
+                      onChange={(e) => setFilterDisp(e.target.value)}
+                      className="w-full px-3 py-2 md:py-1.5 bg-white border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-none"
+                    >
+                      <option value="Todas">Todas</option>
+                      <option value="Disponible">Disponible</option>
+                      <option value="Coming soon">Coming soon</option>
+                      <option value="No disponible">No disponible</option>
+                    </select>
+                  </div>
 
-        {/* 3. Tabla de Componentes */}
+                  <div className="flex flex-col min-w-0">
+                    <label className="text-xs font-semibold text-gray-400 uppercase mb-1 tracking-wider">Precio</label>
+                    <select
+                      value={priceSort}
+                      onChange={(e) => setPriceSort(e.target.value)}
+                      className="w-full px-3 py-2 md:py-1.5 bg-white border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-none"
+                    >
+                      <option value="asc">Menor a mayor</option>
+                      <option value="desc">Mayor a menor</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Toggle Solo Ofertas */}
+                <div className="flex items-center justify-between md:justify-start gap-2 md:pb-1">
+                  <button
+                    type="button"
+                    onClick={() => setFilterOfertasOnly(!filterOfertasOnly)}
+                    className={`min-h-[40px] md:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl md:rounded-lg text-xs font-bold border transition-colors cursor-pointer ${filterOfertasOnly
+                        ? 'bg-orange-100 text-orange-800 border-orange-300'
+                        : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
+                      }`}
+                  >
+                    <Flame className={`w-3.5 h-3.5 ${filterOfertasOnly ? 'text-orange-600 fill-orange-500' : 'text-gray-400'}`} />
+                    <span>Solo Ofertas</span>
+                  </button>
+
+                  {/* Selector rápido de selección masiva en móvil */}
+                  {filteredComponents.length > 0 && (
+                    <label className="md:hidden inline-flex items-center gap-2 text-xs font-semibold text-gray-600 cursor-pointer select-none min-h-[40px] px-2">
+                      <input
+                        type="checkbox"
+                        className="w-4 h-4 rounded border-gray-300 text-purple-600 focus:ring-purple-500 cursor-pointer"
+                        checked={filteredComponents.length > 0 && selectedIds.length === filteredComponents.length}
+                        onChange={toggleSelectAll}
+                      />
+                      <span>Seleccionar todos</span>
+                    </label>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* 3. Lista de Componentes: Tarjetas en móvil (<768px) y Tabla en escritorio (>=768px) */}
         {loading ? (
           <div className="py-24 flex flex-col items-center gap-3 text-gray-400">
             <Loader2 className="w-8 h-8 animate-spin text-purple-600" />
@@ -433,8 +489,164 @@ export default function ComponentsDashboard() {
             </Link>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+          <>
+            {/* Vista Tarjetas Móvil (md:hidden) */}
+            <div className="md:hidden divide-y divide-gray-100 dark:divide-gray-800">
+              {filteredComponents.map(comp => {
+                const rawImg = comp.imagen || (comp.imagenes && comp.imagenes[0]);
+                const finalSrc = (rawImg && rawImg !== '/default-laptop.png') ? rawImg : '/default-component.png';
+                const isSelected = selectedIds.includes(comp.id);
+                const isHighlighted = comp.id === highlightedId;
+                const isBusy = duplicatingId === comp.id || deletingId === comp.id;
+
+                return (
+                  <div
+                    key={comp.id}
+                    id={`comp-mobile-${comp.id}`}
+                    data-comp-id={comp.id}
+                    className={`p-3.5 transition-colors ${
+                      isHighlighted
+                        ? 'bg-amber-100/80 ring-2 ring-inset ring-amber-500'
+                        : isSelected
+                          ? 'bg-purple-50/40 dark:bg-purple-950/25'
+                          : ''
+                    }`}
+                  >
+                    <div className="flex items-start gap-3">
+                      <label className="pt-1 shrink-0 cursor-pointer flex items-center justify-center w-6 h-8">
+                        <input
+                          type="checkbox"
+                          className="w-4 h-4 rounded border-gray-300 text-purple-600 focus:ring-purple-500 cursor-pointer"
+                          checked={isSelected}
+                          onChange={() => toggleSelect(comp.id)}
+                          aria-label={`Seleccionar ${comp.nombre}`}
+                        />
+                      </label>
+
+                      <div className="h-12 w-12 rounded-xl bg-gray-100 flex items-center justify-center p-1 shrink-0 border border-gray-200/60">
+                        <img
+                          src={finalSrc}
+                          alt={comp.nombre}
+                          onError={(e) => { e.target.onerror = null; e.target.src = '/default-component.png'; }}
+                          className="max-h-full max-w-full object-contain"
+                        />
+                      </div>
+
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <h3 className="font-bold text-sm text-gray-900 leading-snug break-words">
+                              {comp.nombre}
+                            </h3>
+                            <p className="text-xs text-gray-500 mt-0.5 truncate">
+                              {comp.marca ? `${comp.marca} · ` : ''}{comp.tipo || 'General'}
+                            </p>
+                          </div>
+
+                          {isBusy ? (
+                            <div className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold text-purple-700 bg-purple-50 rounded-lg shrink-0">
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-1 shrink-0 -mr-1.5 -mt-1">
+                              <Link
+                                to={`/admin/components/edit/${comp.id}`}
+                                aria-label={`Editar ${comp.nombre}`}
+                                className="w-10 h-10 rounded-xl flex items-center justify-center text-gray-500 hover:text-purple-600 hover:bg-purple-50 transition-colors"
+                              >
+                                <Edit className="w-4 h-4" />
+                              </Link>
+                              <button
+                                type="button"
+                                onClick={() => setMobileActionComp(comp)}
+                                aria-label={`Más opciones para ${comp.nombre}`}
+                                className="w-10 h-10 rounded-xl flex items-center justify-center text-gray-600 hover:bg-gray-100 active:scale-95 transition-all cursor-pointer"
+                              >
+                                <MoreVertical className="w-5 h-5" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Badges */}
+                        <div className="flex items-center gap-1.5 mt-2 flex-wrap">
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${tipoBadgeColors[comp.tipo] || 'bg-gray-100 text-gray-700'}`}>
+                            {comp.tipo}
+                          </span>
+                          {(comp.borrador === true || comp.borrador === 'true') && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-800 border border-amber-300 uppercase tracking-wider">
+                              Borrador
+                            </span>
+                          )}
+                          {comp.en_oferta && (
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-black bg-orange-100 text-orange-800 border border-orange-300 uppercase tracking-wider">
+                              <Flame className="w-2.5 h-2.5 text-orange-600 fill-orange-500" />
+                              {comp.etiqueta_oferta?.trim() || 'Oferta'}
+                            </span>
+                          )}
+                          {tieneEnvioPagado(comp) && (
+                            <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 border border-emerald-200 px-1.5 py-0.5 rounded-md inline-flex items-center gap-1">
+                              <Banknote className="w-3 h-3" />
+                              Envío
+                            </span>
+                          )}
+                          {tienePagoExtra(comp) && (
+                            <span className="text-[10px] font-bold text-blue-800 bg-blue-100 border border-blue-200 px-1.5 py-0.5 rounded-md inline-flex items-center gap-1">
+                              <Banknote className="w-3 h-3" />
+                              Extra
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Fila inferior: Precio, Stock y Disponibilidad */}
+                        <div className="mt-2.5 pt-2.5 border-t border-gray-100 dark:border-gray-800 flex items-center justify-between gap-2 flex-wrap">
+                          <div>
+                            {comp.en_oferta && Number(comp.precio_oferta) > 0 ? (
+                              <div className="flex items-baseline gap-1.5">
+                                <span className="font-extrabold text-orange-600 text-base tabular-nums">${comp.precio_oferta}</span>
+                                <span className="text-xs text-gray-400 line-through tabular-nums">${comp.precio}</span>
+                              </div>
+                            ) : (
+                              <span className="font-extrabold text-gray-900 text-base tabular-nums">${comp.precio}</span>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            <span className={`inline-flex items-center justify-center px-2 py-0.5 rounded-full text-xs font-bold tabular-nums ${(comp.unidades || 0) > 5
+                                ? 'bg-green-100 text-green-700'
+                                : (comp.unidades || 0) > 0
+                                  ? 'bg-amber-100 text-amber-700'
+                                  : 'bg-red-100 text-red-700'
+                              }`}>
+                              Stock: {comp.unidades ?? 0}
+                            </span>
+
+                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold ${comp.disponibilidad === 'Disponible'
+                                ? 'bg-green-100 text-green-700'
+                                : comp.disponibilidad === 'Coming soon'
+                                  ? 'bg-amber-100 text-amber-700'
+                                  : 'bg-red-100 text-red-700'
+                              }`}>
+                              <span className={`w-1.5 h-1.5 rounded-full ${comp.disponibilidad === 'Disponible'
+                                  ? 'bg-emerald-500'
+                                  : comp.disponibilidad === 'Coming soon'
+                                    ? 'bg-amber-500'
+                                    : 'bg-rose-500'
+                                }`} />
+                              {comp.disponibilidad}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Vista Tabla Escritorio (hidden md:block) */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-gray-50/80 dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 text-gray-500 dark:text-gray-400 text-xs uppercase tracking-wider">
                   <th className="px-6 py-4 w-10">
@@ -628,13 +840,14 @@ export default function ComponentsDashboard() {
                 ))}
               </tbody>
             </table>
-          </div>
+            </div>
+          </>
         )}
       </div>
 
       {/* 4. Dock Flotante de Acciones Masivas */}
       {selectedIds.length > 0 && (
-        <div className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-40 bg-gray-950/95 backdrop-blur-md text-white px-4 sm:px-5 py-2.5 sm:py-3 rounded-2xl shadow-2xl border border-gray-800 flex items-center justify-between gap-2.5 sm:gap-4 max-w-[95%] sm:max-w-md w-auto animate-in fade-in slide-in-from-bottom-4 duration-200">
+        <div className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-6 left-1/2 -translate-x-1/2 z-40 bg-gray-950/95 backdrop-blur-md text-white px-3.5 sm:px-5 py-2.5 sm:py-3 rounded-2xl shadow-2xl border border-gray-800 flex items-center justify-between gap-2 sm:gap-4 w-[calc(100%-1.5rem)] sm:w-auto max-w-md animate-in fade-in slide-in-from-bottom-4 duration-200">
           <div className="flex items-center gap-1.5 pr-2 border-r border-gray-800 shrink-0">
             <span className="w-2 h-2 rounded-full bg-purple-400 animate-pulse" />
             <span className="text-xs font-bold">
@@ -709,47 +922,94 @@ export default function ComponentsDashboard() {
         onClose={() => setModalOferta({ open: false, item: null })}
       />
 
-      {/* 7. Modal de Confirmación de Eliminación */}
-      {showDeleteModal.show && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 sm:p-8 animate-in zoom-in-95 duration-200 border border-gray-100">
-            <div className="w-14 h-14 bg-rose-100 rounded-2xl flex items-center justify-center mx-auto mb-5 text-rose-600">
-              <Trash2 className="w-7 h-7" />
-            </div>
-
-            <h3 className="text-xl font-bold text-center text-gray-900 mb-2">
-              {showDeleteModal.ids.length === 1 ? '¿Eliminar componente?' : '¿Eliminar selección?'}
-            </h3>
-
-            <p className="text-gray-500 text-center text-xs sm:text-sm mb-6 leading-relaxed">
-              Estás a punto de eliminar {showDeleteModal.ids.length === 1 ? 'un componente' : `${showDeleteModal.ids.length} componentes`}.
-              Esta acción es permanente y no se podrá recuperar.
-            </p>
-
-            <div className="bg-gray-50 rounded-xl p-3.5 mb-6 max-h-32 overflow-y-auto border border-gray-200/70 text-xs">
-              <p className="font-bold text-gray-400 uppercase tracking-widest mb-1">Elementos:</p>
-              <p className="text-gray-700 font-medium leading-normal">{showDeleteModal.names}</p>
-            </div>
-
-            <div className="flex gap-3">
-              <button
-                onClick={() => setShowDeleteModal({ show: false, ids: [], names: '' })}
-                className="flex-1 px-4 py-3 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold rounded-xl transition-colors text-sm"
-              >
-                Cancelar
-              </button>
-              <button
-                onClick={confirmDelete}
-                disabled={deletingId !== null}
-                className="flex-1 px-4 py-3 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl transition-colors flex items-center justify-center gap-2 shadow-lg shadow-rose-200 text-sm"
-              >
-                {deletingId !== null && <Loader2 className="w-4 h-4 animate-spin" />}
-                {showDeleteModal.ids.length === 1 ? 'Sí, eliminar' : 'Sí, eliminar todos'}
-              </button>
-            </div>
+      {/* 7. Modal de Confirmación de Eliminación (ResponsiveSheet) */}
+      <ResponsiveSheet
+        open={showDeleteModal.show}
+        onClose={() => setShowDeleteModal({ show: false, ids: [], names: '' })}
+        title={showDeleteModal.ids.length === 1 ? '¿Eliminar componente?' : '¿Eliminar selección?'}
+        icon={Trash2}
+        size="sm"
+        zIndexClass="z-[100]"
+        footer={
+          <div className="flex gap-3">
+            <button
+              type="button"
+              onClick={() => setShowDeleteModal({ show: false, ids: [], names: '' })}
+              className="flex-1 min-h-[44px] px-4 py-2.5 bg-gray-200/80 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-800 dark:text-white font-bold rounded-xl transition-colors text-sm cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={confirmDelete}
+              disabled={deletingId !== null}
+              className="flex-1 min-h-[44px] px-4 py-2.5 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl transition-colors flex items-center justify-center gap-2 shadow-sm text-sm cursor-pointer disabled:opacity-50"
+            >
+              {deletingId !== null && <Loader2 className="w-4 h-4 animate-spin" />}
+              {showDeleteModal.ids.length === 1 ? 'Sí, eliminar' : 'Sí, eliminar todos'}
+            </button>
           </div>
+        }
+      >
+        <p className="text-gray-600 dark:text-gray-400 text-sm mb-4 leading-relaxed">
+          Estás a punto de eliminar {showDeleteModal.ids.length === 1 ? 'un componente' : `${showDeleteModal.ids.length} componentes`}.
+          Esta acción es permanente y no se podrá recuperar.
+        </p>
+
+        <div className="bg-gray-50 dark:bg-gray-800/60 rounded-xl p-3.5 max-h-36 overflow-y-auto border border-gray-200/70 dark:border-gray-700 text-xs">
+          <p className="font-bold text-gray-400 uppercase tracking-widest mb-1">Elementos:</p>
+          <p className="text-gray-800 dark:text-white font-medium leading-normal">{showDeleteModal.names}</p>
         </div>
-      )}
+      </ResponsiveSheet>
+
+      {/* ActionSheet Móvil de Componente */}
+      <ActionSheet
+        open={Boolean(mobileActionComp)}
+        onClose={() => setMobileActionComp(null)}
+        title={mobileActionComp?.nombre || 'Opciones'}
+        actions={mobileActionComp ? [
+          {
+            key: 'edit',
+            label: 'Editar componente',
+            icon: Edit,
+            onClick: () => navigate(`/admin/components/edit/${mobileActionComp.id}`),
+          },
+          {
+            key: 'offer',
+            label: mobileActionComp.en_oferta ? 'Editar oferta' : 'Poner en oferta',
+            badge: mobileActionComp.en_oferta ? 'Activa' : null,
+            icon: Flame,
+            onClick: () => setModalOferta({ open: true, item: mobileActionComp }),
+          },
+          {
+            key: 'duplicate',
+            label: 'Duplicar componente',
+            icon: Copy,
+            disabled: duplicatingId === mobileActionComp.id || duplicatingId === 'bulk',
+            onClick: () => handleDuplicateComponents([mobileActionComp.id]),
+          },
+          {
+            key: 'gastos',
+            label: 'Gastos / Envío',
+            icon: Banknote,
+            onClick: () => setGastosModalComponent(mobileActionComp),
+          },
+          {
+            key: 'delivery',
+            label: 'Nota de entrega',
+            icon: FileText,
+            onClick: () => navigate(`/admin/components/delivery/${mobileActionComp.id}`),
+          },
+          {
+            key: 'delete',
+            label: 'Eliminar componente',
+            icon: Trash2,
+            variant: 'danger',
+            disabled: deletingId === mobileActionComp.id || deletingId === 'bulk',
+            onClick: () => handleDeleteClick(mobileActionComp.id, mobileActionComp.nombre),
+          },
+        ] : []}
+      />
 
       {/* 8. Dropdown Flotante de Acciones (Portal en document.body) */}
       {activeMenu && createPortal(

@@ -3,13 +3,16 @@ import { collection, query, where, orderBy, getDocs, doc, updateDoc, deleteDoc, 
 import { db } from '../../../firebase';
 import { useCorteContable } from '../../../utils/useCorteContable';
 import { useCuentasCaja, parseDecimalInput } from '../../../utils/useCuentasCaja';
+import { parseTasaInput } from '../../../utils/numeros';
 import { calcularResumenVenta } from '../../../utils/resumenVenta';
-import { 
-  Search, Download, Edit2, Trash2, Printer, X, Save, AlertTriangle, 
-  Loader2, Plus, CreditCard, User, Laptop, RefreshCw, FileText, Lock
+import {
+  Search, Download, Edit2, Trash2, Printer, X, Save, AlertTriangle,
+  Loader2, Plus, CreditCard, User, Laptop, RefreshCw, FileText, Lock, MoreVertical
 } from 'lucide-react';
 import { esPeriodoCerrado, registrarSpreadBs } from '../../../utils/capitalSocios';
 import { useCierresMensuales } from '../../../utils/useReporteMensualVivo';
+import ResponsiveSheet from '../../../components/ui/ResponsiveSheet';
+import ActionSheet from '../../../components/ui/ActionSheet';
 
 const METODOS_PAGO_OPCIONES = [
   { grupo: 'Divisas (USD)', metodos: ['Zelle', 'USDT', 'Efectivo', 'Zinli', 'PayPal', 'Banesco Panamá'] },
@@ -52,6 +55,7 @@ export default function VentasNotas() {
   const [editPagoModal, setEditPagoModal] = useState({ 
     open: false, item: null, metodosPago: [], processing: false 
   });
+  const [mobileActionVenta, setMobileActionVenta] = useState(null);
 
   // Datos formulario edición cliente
   const [clienteData, setClienteData] = useState({
@@ -250,7 +254,7 @@ export default function VentasNotas() {
       alert('Esta venta pertenece a un mes cerrado y sus pagos no pueden editarse. Registra cualquier ajuste en el mes en curso.');
       return;
     }
-    const effectiveTasa = parseDecimalInput(item.tasa_cambio) || parseDecimalInput(item.tasa_venta) || parseDecimalInput(tasaCambio) || 1;
+    const effectiveTasa = parseTasaInput(item.tasa_cambio) || parseTasaInput(item.tasa_venta) || parseTasaInput(tasaCambio) || 1;
     const metodos = JSON.parse(JSON.stringify(item.metodos_pago || []));
 
     if (metodos.length === 0) {
@@ -290,7 +294,7 @@ export default function VentasNotas() {
     const esBs = METODOS_BS_DEFAULT.includes(nuevoMetodo);
     const cuentasDisponibles = esBs ? cuentasBS : cuentasUSD;
     const cuentaDefault = cuentasDisponibles.length > 0 ? cuentasDisponibles[0].key : '';
-    const currentTasa = parseDecimalInput(editPagoModal.tasaModal) || 1;
+    const currentTasa = parseTasaInput(editPagoModal.tasaModal) || 1;
 
     let montoBs = list[index].monto || '';
     let montoUSD = list[index].montoUSD || '';
@@ -314,7 +318,7 @@ export default function VentasNotas() {
 
   const updatePagoMonto = (index, valor) => {
     const list = [...editPagoModal.metodosPago];
-    const currentTasa = parseDecimalInput(editPagoModal.tasaModal) || 0;
+    const currentTasa = parseTasaInput(editPagoModal.tasaModal) || 0;
     const p = list[index];
     const esBs = p.moneda === 'BS';
 
@@ -330,7 +334,7 @@ export default function VentasNotas() {
   };
 
   const updateModalTasa = (nuevaTasa) => {
-    const tasaNum = parseDecimalInput(nuevaTasa);
+    const tasaNum = parseTasaInput(nuevaTasa);
     const list = editPagoModal.metodosPago.map(p => {
       if (p.moneda === 'BS' && tasaNum > 0) {
         const numBs = parseDecimalInput(p.monto);
@@ -357,7 +361,7 @@ export default function VentasNotas() {
       return;
     }
     const tienePagoBs = metodosPago.some(p => p.moneda === 'BS');
-    const tasaNum = parseDecimalInput(tasaModal);
+    const tasaNum = parseTasaInput(tasaModal);
 
     if (tienePagoBs && (!tasaNum || tasaNum <= 0)) {
       alert("Debes ingresar una tasa de cambio válida (ej: 95.50) para pagos en Bolívares.");
@@ -619,7 +623,7 @@ export default function VentasNotas() {
     const cant = item.unidades || 1;
     const garan = item.garantia || '3 meses';
     const formatMonto = (val) => Number(val || 0).toLocaleString('es-VE', { minimumFractionDigits: 2 });
-    const tasaNum = parseDecimalInput(item.tasa_venta) || parseDecimalInput(item.tasa_cambio) || 0;
+    const tasaNum = parseTasaInput(item.tasa_venta) || parseTasaInput(item.tasa_cambio) || 0;
 
     // Total bruto de la venta. Si no existe (ventas anteriores a este feature) se usa lo pagado.
     const precioDisplay = parseDecimalInput(item.precio_total_usd) || parseDecimalInput(item.precio_venta_usd) || 0;
@@ -830,8 +834,91 @@ export default function VentasNotas() {
             No se encontraron registros de ventas posteriores al corte contable.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm text-slate-600 dark:text-gray-300">
+          <>
+            {/* Vista Tarjetas Móvil (md:hidden) */}
+            <div className="md:hidden divide-y divide-slate-100 dark:divide-gray-800">
+              {filtered.map(item => {
+                const bloqueado = esPeriodoCerrado(item.fecha, periodosCerradosSet);
+                return (
+                  <div key={item.id} className="p-3.5 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-xs font-black text-slate-900 dark:text-white font-mono">
+                            {item.noteNumber || 'S/N'}
+                          </span>
+                          <span className="text-[11px] text-slate-500">
+                            {item.fecha ? new Date(item.fecha.toDate()).toLocaleDateString() : 'Pendiente'}
+                          </span>
+                          {bloqueado && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-gray-800 text-slate-500 text-[10px] font-bold">
+                              <Lock className="w-2.5 h-2.5" /> Cerrado
+                            </span>
+                          )}
+                        </div>
+                        <h4 className="font-bold text-sm text-slate-900 dark:text-white mt-0.5 break-words">
+                          {item.marca} {item.modelo}
+                        </h4>
+                        <p className="text-xs text-slate-500 truncate mt-0.5">
+                          {item.cliente?.nombre || 'Sin nombre'}
+                          {(item.cliente?.telefono || item.cliente?.cedula) && ` · ${item.cliente?.telefono || item.cliente?.cedula}`}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0 -mr-1.5 -mt-1">
+                        <button
+                          type="button"
+                          onClick={() => handlePrint(item)}
+                          aria-label="Imprimir nota"
+                          className="w-10 h-10 rounded-xl flex items-center justify-center text-slate-600 dark:text-white hover:bg-slate-100 dark:hover:bg-gray-800 cursor-pointer"
+                        >
+                          <Printer className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setMobileActionVenta(item)}
+                          aria-label="Opciones de venta"
+                          className="w-10 h-10 rounded-xl flex items-center justify-center text-slate-600 dark:text-white hover:bg-slate-100 dark:hover:bg-gray-800 cursor-pointer"
+                        >
+                          <MoreVertical className="w-5 h-5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="pt-2 border-t border-slate-100 dark:border-gray-800 flex items-center justify-between gap-2 flex-wrap">
+                      <div>
+                        <span className="text-[10px] uppercase font-bold text-slate-400 block">Venta</span>
+                        <div className="flex items-baseline gap-2">
+                          <span className="font-black text-base text-slate-900 dark:text-white tabular-nums">
+                            ${Number(item.precio_venta_usd || 0).toFixed(2)}
+                          </span>
+                          {item.aplica_descuento && Number(item.descuento_pct) > 0 ? (
+                            <span className="text-[11px] font-bold text-emerald-600">
+                              Desc. {Number(item.descuento_pct).toFixed(2)}%
+                            </span>
+                          ) : Number(item.saldo_pendiente_usd) > 0 ? (
+                            <span className="text-[11px] font-bold text-red-500">
+                              Saldo ${Number(item.saldo_pendiente_usd).toFixed(2)}
+                            </span>
+                          ) : null}
+                        </div>
+                      </div>
+
+                      <div className="text-right">
+                        <span className="text-[10px] uppercase font-bold text-slate-400 block">Ganancia</span>
+                        <span className="font-extrabold text-sm text-emerald-600 tabular-nums">
+                          {item.ganancia != null ? `+$${Number(item.ganancia).toFixed(2)}` : '—'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Vista Tabla Escritorio (hidden md:block) */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left text-sm text-slate-600 dark:text-gray-400">
               <thead className="text-xs text-slate-500 dark:text-gray-400 uppercase bg-slate-50 dark:bg-gray-900 border-b border-slate-200 dark:border-gray-800">
                 <tr>
                   <th className="px-5 py-4">Fecha</th>
@@ -926,189 +1013,243 @@ export default function VentasNotas() {
                 ))}
               </tbody>
             </table>
-          </div>
+            </div>
+          </>
         )}
       </div>
 
-      {/* MODAL: EDITAR CLIENTE / LAPTOP */}
-      {editClienteModal.open && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <User className="w-5 h-5 text-blue-600" />
-                Editar Datos de la Venta
-              </h3>
-              <button onClick={() => setEditClienteModal({ open: false, item: null, processing: false })} className="text-slate-400 hover:text-slate-600">
-                <X className="w-5 h-5" />
-              </button>
+      {/* ActionSheet Móvil de Venta */}
+      <ActionSheet
+        open={Boolean(mobileActionVenta)}
+        onClose={() => setMobileActionVenta(null)}
+        title={mobileActionVenta ? `${mobileActionVenta.noteNumber || 'Venta'} · ${mobileActionVenta.marca || ''} ${mobileActionVenta.modelo || ''}`.trim() : 'Opciones'}
+        actions={mobileActionVenta ? (() => {
+          const bloqueado = esPeriodoCerrado(mobileActionVenta.fecha, periodosCerradosSet);
+          return [
+            {
+              key: 'print',
+              label: 'Imprimir Nota de Entrega',
+              icon: Printer,
+              onClick: () => handlePrint(mobileActionVenta),
+            },
+            !bloqueado ? {
+              key: 'edit-cliente',
+              label: 'Editar Datos de Cliente / Equipo',
+              icon: Edit2,
+              onClick: () => openEditCliente(mobileActionVenta),
+            } : null,
+            !bloqueado ? {
+              key: 'edit-pagos',
+              label: 'Editar Métodos de Pago',
+              icon: CreditCard,
+              onClick: () => openEditPagos(mobileActionVenta),
+            } : null,
+            !bloqueado ? {
+              key: 'delete',
+              label: 'Borrar Venta',
+              icon: Trash2,
+              variant: 'danger',
+              onClick: () => setDeleteModal({ open: true, item: mobileActionVenta, processing: false }),
+            } : null,
+          ];
+        })() : []}
+      />
+
+      {/* MODAL: EDITAR CLIENTE / LAPTOP (ResponsiveSheet) */}
+      <ResponsiveSheet
+        open={editClienteModal.open}
+        onClose={() => setEditClienteModal({ open: false, item: null, processing: false })}
+        title="Editar Datos de la Venta"
+        icon={User}
+        size="sm"
+        disableBackdropClose={editClienteModal.processing}
+        footer={
+          <div className="flex gap-2.5">
+            <button
+              type="button"
+              onClick={() => setEditClienteModal({ open: false, item: null, processing: false })}
+              className="flex-1 min-h-[44px] px-4 py-2.5 bg-gray-200/80 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-800 dark:text-white font-bold rounded-xl text-xs cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={editClienteModal.processing}
+              onClick={handleSaveCliente}
+              className="flex-1 min-h-[44px] px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs disabled:opacity-50 cursor-pointer"
+            >
+              {editClienteModal.processing ? 'Guardando...' : 'Guardar Cambios'}
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-3.5">
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-gray-400 mb-1">Nombre del Cliente</label>
+            <input
+              type="text"
+              value={clienteData.nombre}
+              onChange={e => setClienteData(p => ({ ...p, nombre: e.target.value }))}
+              className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-gray-400 mb-1">Cédula / RIF</label>
+            <div className="flex gap-2">
+              <select
+                value={clienteData.tipoDoc}
+                onChange={e => setClienteData(p => ({ ...p, tipoDoc: e.target.value }))}
+                className="px-2.5 py-2.5 border border-slate-300 rounded-xl text-sm bg-white shrink-0"
+              >
+                <option value="V-">V-</option>
+                <option value="J-">J-</option>
+                <option value="E-">E-</option>
+              </select>
+              <input
+                type="text"
+                value={clienteData.cedula}
+                onChange={e => setClienteData(p => ({ ...p, cedula: e.target.value }))}
+                className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm"
+              />
             </div>
+          </div>
 
-            <div className="space-y-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Nombre del Cliente</label>
-                <input
-                  type="text"
-                  value={clienteData.nombre}
-                  onChange={e => setClienteData(p => ({ ...p, nombre: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
-                />
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-gray-400 mb-1">Teléfono</label>
+            <input
+              type="text"
+              value={clienteData.telefono}
+              onChange={e => setClienteData(p => ({ ...p, telefono: e.target.value }))}
+              className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-gray-400 mb-1">Dirección</label>
+            <input
+              type="text"
+              value={clienteData.direccion}
+              onChange={e => setClienteData(p => ({ ...p, direccion: e.target.value }))}
+              className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm"
+            />
+          </div>
+
+          {/* SECCIÓN CAMBIAR LAPTOP */}
+          <div className="pt-3 border-t border-slate-100 dark:border-gray-800">
+            <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-white cursor-pointer">
+              <input
+                type="checkbox"
+                checked={laptopEdit.cambiar}
+                onChange={e => setLaptopEdit(p => ({ ...p, cambiar: e.target.checked }))}
+                className="rounded text-brand-600 focus:ring-brand-500"
+              />
+              ¿Cambiar equipo vendido por equivocación?
+            </label>
+
+            {laptopEdit.cambiar && (
+              <div className="mt-2 p-3 bg-blue-50 rounded-xl border border-blue-100 space-y-2">
+                <p className="text-[11px] text-blue-700 font-medium">Selecciona el equipo correcto de inventario disponible:</p>
+                <select
+                  value={laptopEdit.selectedLaptopId}
+                  onChange={e => setLaptopEdit(p => ({ ...p, selectedLaptopId: e.target.value }))}
+                  className="w-full px-2.5 py-2.5 border border-blue-200 rounded-xl text-xs bg-white"
+                >
+                  <option value="">-- Seleccionar --</option>
+                  {laptopsDisponibles.map(l => (
+                    <option key={l.id} value={l.id}>{l.marca} {l.modelo} (Costo: ${l.costo_total})</option>
+                  ))}
+                </select>
               </div>
+            )}
+          </div>
+        </div>
+      </ResponsiveSheet>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Cédula / RIF</label>
-                <div className="flex gap-2">
-                  <select
-                    value={clienteData.tipoDoc}
-                    onChange={e => setClienteData(p => ({ ...p, tipoDoc: e.target.value }))}
-                    className="px-2 py-2 border border-slate-300 rounded-lg text-sm bg-white"
-                  >
-                    <option value="V-">V-</option>
-                    <option value="J-">J-</option>
-                    <option value="E-">E-</option>
-                  </select>
-                  <input
-                    type="text"
-                    value={clienteData.cedula}
-                    onChange={e => setClienteData(p => ({ ...p, cedula: e.target.value }))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Teléfono</label>
-                <input
-                  type="text"
-                  value={clienteData.telefono}
-                  onChange={e => setClienteData(p => ({ ...p, telefono: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Dirección</label>
-                <input
-                  type="text"
-                  value={clienteData.direccion}
-                  onChange={e => setClienteData(p => ({ ...p, direccion: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
-                />
-              </div>
-
-              {/* SECCIÓN CAMBIAR LAPTOP */}
-              <div className="pt-3 border-t border-slate-100">
-                <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={laptopEdit.cambiar}
-                    onChange={e => setLaptopEdit(p => ({ ...p, cambiar: e.target.checked }))}
-                    className="rounded text-brand-600 focus:ring-brand-500"
-                  />
-                  ¿Cambiar equipo vendido por equivocación?
-                </label>
-
-                {laptopEdit.cambiar && (
-                  <div className="mt-2 p-3 bg-blue-50 rounded-xl border border-blue-100 space-y-2">
-                    <p className="text-[11px] text-blue-700 font-medium">Selecciona el equipo correcto de inventario disponible:</p>
-                    <select
-                      value={laptopEdit.selectedLaptopId}
-                      onChange={e => setLaptopEdit(p => ({ ...p, selectedLaptopId: e.target.value }))}
-                      className="w-full px-2.5 py-2 border border-blue-200 rounded-lg text-xs bg-white"
-                    >
-                      <option value="">-- Seleccionar --</option>
-                      {laptopsDisponibles.map(l => (
-                        <option key={l.id} value={l.id}>{l.marca} {l.modelo} (Costo: ${l.costo_total})</option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-              </div>
+      {/* MODAL: EDITAR MÉTODOS DE PAGO (ResponsiveSheet) */}
+      <ResponsiveSheet
+        open={editPagoModal.open}
+        onClose={() => setEditPagoModal({ open: false, item: null, metodosPago: [], processing: false })}
+        title="Editar Métodos de Pago y Cuentas"
+        icon={CreditCard}
+        size="md"
+        disableBackdropClose={editPagoModal.processing}
+        footer={
+          <div className="space-y-2.5">
+            <div className="flex justify-between items-center text-sm font-bold text-slate-800 dark:text-white">
+              <span>Nuevo Total Venta:</span>
+              <span className="text-base text-emerald-600 tabular-nums">
+                ${editPagoModal.metodosPago.reduce((acc, p) => acc + (Number(p.montoUSD) || 0), 0).toFixed(2)} USD
+              </span>
             </div>
-
-            <div className="flex gap-2 pt-2">
+            <div className="flex gap-2.5">
               <button
                 type="button"
-                onClick={() => setEditClienteModal({ open: false, item: null, processing: false })}
-                className="flex-1 px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs"
+                onClick={() => setEditPagoModal({ open: false, item: null, metodosPago: [], processing: false })}
+                className="flex-1 min-h-[44px] px-4 py-2.5 bg-gray-200/80 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-800 dark:text-white font-bold rounded-xl text-xs cursor-pointer"
               >
                 Cancelar
               </button>
               <button
                 type="button"
-                disabled={editClienteModal.processing}
-                onClick={handleSaveCliente}
-                className="flex-1 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs disabled:opacity-50"
+                disabled={editPagoModal.processing}
+                onClick={handleSavePagos}
+                className="flex-1 min-h-[44px] px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs disabled:opacity-50 cursor-pointer"
               >
-                {editClienteModal.processing ? 'Guardando...' : 'Guardar Cambios'}
+                {editPagoModal.processing ? 'Guardando...' : 'Re-calcular y Guardar'}
               </button>
             </div>
           </div>
-        </div>
-      )}
-
-      {/* MODAL: EDITAR MÉTODOS DE PAGO */}
-      {editPagoModal.open && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg p-6 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <CreditCard className="w-5 h-5 text-emerald-600" />
-                Editar Métodos de Pago y Cuentas
-              </h3>
-              <button onClick={() => setEditPagoModal({ open: false, item: null, metodosPago: [], processing: false })} className="text-slate-400 hover:text-slate-600">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Configuración de Tasa si hay pagos en Bs */}
-            <div className="bg-amber-50 p-3 rounded-xl border border-amber-200">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-amber-900">Tasa de Cambio (Bs / $)</label>
-                  <p className="text-[11px] text-amber-700">Requerida para convertir pagos en Bolívares</p>
-                </div>
-                <div className="relative w-32">
-                  <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-amber-700 text-xs font-bold">Bs</span>
-                  <input
-                    type="text"
-                    value={editPagoModal.tasaModal}
-                    onChange={e => updateModalTasa(e.target.value)}
-                    placeholder="Ej: 95.50"
-                    className="w-full pl-8 pr-2.5 py-1.5 border border-amber-300 rounded-lg text-xs font-bold bg-white text-right focus:ring-2 focus:ring-amber-500"
-                  />
-                </div>
+        }
+      >
+        <div className="space-y-4">
+          {/* Configuración de Tasa si hay pagos en Bs */}
+          <div className="bg-amber-50 p-3 rounded-xl border border-amber-200">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div>
+                <label className="block text-xs font-bold text-amber-900">Tasa de Cambio (Bs / $)</label>
+                <p className="text-[11px] text-amber-700">Requerida para convertir pagos en Bolívares</p>
+              </div>
+              <div className="relative w-full sm:w-32">
+                <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-amber-700 text-xs font-bold">Bs</span>
+                <input
+                  type="text"
+                  value={editPagoModal.tasaModal}
+                  onChange={e => updateModalTasa(e.target.value)}
+                  placeholder="Ej: 95.50"
+                  className="w-full pl-8 pr-2.5 py-2 border border-amber-300 rounded-xl text-xs font-bold bg-white text-right focus:ring-2 focus:ring-amber-500"
+                />
               </div>
             </div>
+          </div>
 
-            <div className="space-y-3">
-              {editPagoModal.metodosPago.map((pago, index) => {
-                const esBs = pago.moneda === 'BS';
-                const cuentasDisponibles = esBs ? cuentasBS : cuentasUSD;
+          <div className="space-y-3">
+            {editPagoModal.metodosPago.map((pago, index) => {
+              const esBs = pago.moneda === 'BS';
+              const cuentasDisponibles = esBs ? cuentasBS : cuentasUSD;
 
-                return (
-                  <div key={index} className={`p-3 rounded-xl border space-y-2 ${esBs ? 'bg-amber-50/50 border-amber-200' : 'bg-slate-50 border-slate-200'}`}>
-                    <div className="flex items-center gap-2">
-                      {/* Selector de Método Agrupado */}
-                      <div className="flex-1">
-                        <label className="block text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-0.5">Método</label>
-                        <select
-                          value={pago.metodo}
-                          onChange={e => updatePagoMetodo(index, e.target.value)}
-                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs bg-white font-medium"
-                        >
-                          {METODOS_PAGO_OPCIONES.map(grp => (
-                            <optgroup key={grp.grupo} label={grp.grupo}>
-                              {grp.metodos.map(m => (
-                                <option key={m} value={m}>{m}</option>
-                              ))}
-                            </optgroup>
-                          ))}
-                        </select>
-                      </div>
+              return (
+                <div key={index} className={`p-3 rounded-xl border space-y-2.5 ${esBs ? 'bg-amber-50/50 border-amber-200' : 'bg-slate-50 border-slate-200'}`}>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 relative">
+                    <div>
+                      <label className="block text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-0.5">Método</label>
+                      <select
+                        value={pago.metodo}
+                        onChange={e => updatePagoMetodo(index, e.target.value)}
+                        className="w-full px-2.5 py-2 border border-slate-300 rounded-lg text-xs bg-white font-medium"
+                      >
+                        {METODOS_PAGO_OPCIONES.map(grp => (
+                          <optgroup key={grp.grupo} label={grp.grupo}>
+                            {grp.metodos.map(m => (
+                              <option key={m} value={m}>{m}</option>
+                            ))}
+                          </optgroup>
+                        ))}
+                      </select>
+                    </div>
 
-                      {/* Selector de Cuenta Filtrado por Moneda */}
-                      <div className="flex-1">
+                    <div className="flex items-end gap-2">
+                      <div className="flex-1 min-w-0">
                         <label className="block text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-0.5">
                           Cuenta ({esBs ? 'BS' : 'USD'})
                         </label>
@@ -1119,7 +1260,7 @@ export default function VentasNotas() {
                             list[index].cuentaKey = e.target.value;
                             setEditPagoModal(p => ({ ...p, metodosPago: list }));
                           }}
-                          className={`w-full px-2.5 py-1.5 border rounded-lg text-xs bg-white font-medium ${esBs ? 'border-amber-300 text-amber-900' : 'border-slate-300 text-slate-800'}`}
+                          className={`w-full px-2.5 py-2 border rounded-lg text-xs bg-white font-medium ${esBs ? 'border-amber-300 text-amber-900' : 'border-slate-300 text-slate-800'}`}
                         >
                           {cuentasDisponibles.map(c => (
                             <option key={c.key} value={c.key}>
@@ -1130,140 +1271,117 @@ export default function VentasNotas() {
                       </div>
 
                       {editPagoModal.metodosPago.length > 1 && (
-                        <div className="pt-4">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const list = editPagoModal.metodosPago.filter((_, i) => i !== index);
-                              setEditPagoModal(p => ({ ...p, metodosPago: list }));
-                            }}
-                            className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg hover:bg-white transition-colors"
-                            title="Eliminar método"
-                          >
-                            <X className="w-4 h-4" />
-                          </button>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Fila de Monto */}
-                    <div className="flex items-center justify-between gap-3 pt-1">
-                      <div className="flex-1">
-                        <label className="block text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-0.5">
-                          Monto en {esBs ? 'Bolívares (Bs)' : 'Dólares ($)'}
-                        </label>
-                        <div className="relative">
-                          <span className={`absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-bold ${esBs ? 'text-amber-700' : 'text-slate-400'}`}>
-                            {esBs ? 'Bs' : '$'}
-                          </span>
-                          <input
-                            type="text"
-                            value={esBs ? (pago.monto || '') : (pago.montoUSD || '')}
-                            onChange={e => updatePagoMonto(index, e.target.value)}
-                            placeholder={esBs ? "Ej: 489090" : "0.00"}
-                            className="w-full pl-8 pr-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-bold bg-white text-right"
-                          />
-                        </div>
-                      </div>
-
-                      {esBs && (
-                        <div className="text-right pt-3">
-                          <span className="text-[11px] text-slate-500">Equivalente: </span>
-                          <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-1 rounded-md border border-emerald-200">
-                            ≈ ${(Number(pago.montoUSD) || 0).toFixed(2)} USD
-                          </span>
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const list = editPagoModal.metodosPago.filter((_, i) => i !== index);
+                            setEditPagoModal(p => ({ ...p, metodosPago: list }));
+                          }}
+                          className="w-9 h-9 flex items-center justify-center text-slate-400 hover:text-red-600 rounded-lg hover:bg-white transition-colors shrink-0 cursor-pointer"
+                          title="Eliminar método"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
                       )}
                     </div>
                   </div>
-                );
-              })}
 
-              <button
-                type="button"
-                onClick={() => {
-                  setEditPagoModal(p => ({
-                    ...p,
-                    metodosPago: [...p.metodosPago, {
-                      metodo: 'Efectivo',
-                      cuentaKey: 'efectivo',
-                      montoUSD: '',
-                      monto: '',
-                      moneda: 'USD'
-                    }]
-                  }));
-                }}
-                className="text-xs font-bold text-brand-600 hover:text-brand-700 flex items-center gap-1 pt-1"
-              >
-                <Plus className="w-3.5 h-3.5" /> Agregar otro método de pago
-              </button>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1">
+                    <div className="flex-1">
+                      <label className="block text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-0.5">
+                        Monto en {esBs ? 'Bolívares (Bs)' : 'Dólares ($)'}
+                      </label>
+                      <div className="relative">
+                        <span className={`absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-bold ${esBs ? 'text-amber-700' : 'text-slate-400'}`}>
+                          {esBs ? 'Bs' : '$'}
+                        </span>
+                        <input
+                          type="text"
+                          value={esBs ? (pago.monto || '') : (pago.montoUSD || '')}
+                          onChange={e => updatePagoMonto(index, e.target.value)}
+                          placeholder={esBs ? "Ej: 489090" : "0.00"}
+                          className="w-full pl-8 pr-2.5 py-2 border border-slate-300 rounded-lg text-xs font-bold bg-white text-right"
+                        />
+                      </div>
+                    </div>
 
-              <div className="pt-3 border-t border-slate-100 flex justify-between items-center text-sm font-bold text-slate-800">
-                <span>Nuevo Total Venta:</span>
-                <span className="text-base text-emerald-600">
-                  ${editPagoModal.metodosPago.reduce((acc, p) => acc + (Number(p.montoUSD) || 0), 0).toFixed(2)} USD
-                </span>
-              </div>
-            </div>
+                    {esBs && (
+                      <div className="text-right sm:pt-3">
+                        <span className="text-[11px] text-slate-500">Equivalente: </span>
+                        <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-1 rounded-md border border-emerald-200 tabular-nums">
+                          ≈ ${(Number(pago.montoUSD) || 0).toFixed(2)} USD
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
 
-            <div className="flex gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setEditPagoModal({ open: false, item: null, metodosPago: [], processing: false })}
-                className="flex-1 px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={editPagoModal.processing}
-                onClick={handleSavePagos}
-                className="flex-1 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs disabled:opacity-50"
-              >
-                {editPagoModal.processing ? 'Guardando...' : 'Re-calcular y Guardar'}
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setEditPagoModal(p => ({
+                  ...p,
+                  metodosPago: [...p.metodosPago, {
+                    metodo: 'Efectivo',
+                    cuentaKey: 'efectivo',
+                    montoUSD: '',
+                    monto: '',
+                    moneda: 'USD'
+                  }]
+                }));
+              }}
+              className="min-h-[40px] text-xs font-bold text-brand-600 hover:text-brand-700 flex items-center gap-1 pt-1 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" /> Agregar otro método de pago
+            </button>
           </div>
         </div>
-      )}
+      </ResponsiveSheet>
 
-      {/* MODAL: BORRAR VENTA */}
-      {deleteModal.open && deleteModal.item && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 space-y-4">
-            <div className="w-12 h-12 rounded-full bg-red-100 text-red-600 flex items-center justify-center mx-auto">
-              <Trash2 className="w-6 h-6" />
-            </div>
-            <h3 className="text-lg font-bold text-center text-slate-900">¿Borrar esta venta?</h3>
-            <p className="text-xs text-center text-slate-500">
+      {/* MODAL: BORRAR VENTA (ResponsiveSheet) */}
+      <ResponsiveSheet
+        open={Boolean(deleteModal.open && deleteModal.item)}
+        onClose={() => !deleteModal.processing && setDeleteModal({ open: false, item: null, processing: false })}
+        title="¿Borrar esta venta?"
+        icon={Trash2}
+        size="sm"
+        disableBackdropClose={deleteModal.processing}
+        footer={
+          <div className="flex gap-2.5">
+            <button
+              type="button"
+              disabled={deleteModal.processing}
+              onClick={() => setDeleteModal({ open: false, item: null, processing: false })}
+              className="flex-1 min-h-[44px] px-4 py-2.5 bg-gray-200/80 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-800 dark:text-white font-bold rounded-xl text-xs cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={deleteModal.processing}
+              onClick={handleConfirmDelete}
+              className="flex-1 min-h-[44px] px-4 py-2.5 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl text-xs disabled:opacity-50 cursor-pointer"
+            >
+              {deleteModal.processing ? 'Borrando...' : 'Sí, confirmar borrado'}
+            </button>
+          </div>
+        }
+      >
+        {deleteModal.item && (
+          <div className="space-y-3">
+            <p className="text-sm text-slate-600 dark:text-gray-400 leading-relaxed">
               Esta acción descontará automáticamente el monto ingresado de la caja y pondrá el equipo nuevamente en estado "Disponible".
             </p>
-            <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs space-y-1">
-              <p><span className="font-bold text-slate-700">Equipo:</span> {deleteModal.item.marca} {deleteModal.item.modelo}</p>
-              <p><span className="font-bold text-slate-700">Monto:</span> ${Number(deleteModal.item.precio_venta_usd).toFixed(2)}</p>
-              <p><span className="font-bold text-slate-700">Cliente:</span> {deleteModal.item.cliente?.nombre}</p>
-            </div>
-            <div className="flex gap-2 pt-2">
-              <button
-                type="button"
-                disabled={deleteModal.processing}
-                onClick={() => setDeleteModal({ open: false, item: null, processing: false })}
-                className="flex-1 px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={deleteModal.processing}
-                onClick={handleConfirmDelete}
-                className="flex-1 px-4 py-2.5 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl text-xs disabled:opacity-50"
-              >
-                {deleteModal.processing ? 'Borrando...' : 'Sí, confirmar borrado'}
-              </button>
+            <div className="bg-slate-50 dark:bg-gray-800/60 p-3.5 rounded-xl border border-slate-200 dark:border-gray-700 text-xs space-y-1.5">
+              <p><span className="font-bold text-slate-700 dark:text-white">Equipo:</span> {deleteModal.item.marca} {deleteModal.item.modelo}</p>
+              <p><span className="font-bold text-slate-700 dark:text-white">Monto:</span> ${Number(deleteModal.item.precio_venta_usd).toFixed(2)}</p>
+              <p><span className="font-bold text-slate-700 dark:text-white">Cliente:</span> {deleteModal.item.cliente?.nombre}</p>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </ResponsiveSheet>
 
     </div>
   );

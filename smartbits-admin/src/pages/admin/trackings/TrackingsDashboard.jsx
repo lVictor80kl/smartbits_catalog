@@ -18,6 +18,7 @@ import {
 import TrackingModal from './TrackingModal';
 import { sincronizarTrackingsConCouriers } from '../../../services/trackingService';
 import ExtensionInstallModal from '../../../components/ExtensionInstallModal';
+import ResponsiveSheet from '../../../components/ui/ResponsiveSheet';
 
 export default function TrackingsDashboard() {
   const [trackings, setTrackings] = useState([]);
@@ -499,7 +500,7 @@ export default function TrackingsDashboard() {
           <p className="text-xs text-amber-800 leading-relaxed">
             La colección <strong>trackings</strong> aún no está autorizada en la nube de Firebase. Para habilitar el acceso a los envíos, sólo debes publicar la regla en la consola de Firebase:
           </p>
-          <div className="bg-slate-900 text-slate-100 p-3 rounded-xl font-mono text-xs overflow-x-auto select-all">
+          <div className="bg-slate-900 text-slate-100 p-3 rounded-xl font-mono text-xs break-all select-all">
             {`match /trackings/{document=**} {\n  allow read, write: if request.auth != null;\n}`}
           </div>
           <p className="text-[11px] text-amber-700">
@@ -812,37 +813,37 @@ export default function TrackingsDashboard() {
         }}
       />
 
-      {/* MODAL CONFIRMACIÓN DE ELIMINACIÓN */}
-      {deleteConfirm.open && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-          <div className="bg-white rounded-2xl p-6 max-w-md w-full space-y-4 shadow-xl animate-in zoom-in-95">
-            <div className="flex items-center gap-3 text-red-600">
-              <div className="p-2 bg-red-50 rounded-xl">
-                <Trash2 className="w-6 h-6" />
-              </div>
-              <h3 className="font-bold text-lg text-slate-900">¿Eliminar registro de envío?</h3>
-            </div>
-            <p className="text-xs text-slate-600">
-              Estás a punto de eliminar el paquete con tracking <strong>{deleteConfirm.title}</strong>. 
-              Esta acción no puede deshacerse.
-            </p>
-            <div className="flex items-center justify-end gap-3 pt-2">
-              <button
-                onClick={() => setDeleteConfirm({ open: false, id: null, title: '' })}
-                className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
-              >
-                Cancelar
-              </button>
-              <button
-                onClick={handleDelete}
-                className="px-4 py-2 text-xs font-bold text-white bg-red-600 hover:bg-red-700 rounded-xl shadow-xs transition-colors cursor-pointer"
-              >
-                Sí, Eliminar
-              </button>
-            </div>
+      {/* MODAL CONFIRMACIÓN DE ELIMINACIÓN (ResponsiveSheet) */}
+      <ResponsiveSheet
+        open={deleteConfirm.open}
+        onClose={() => setDeleteConfirm({ open: false, id: null, title: '' })}
+        title="¿Eliminar registro de envío?"
+        icon={Trash2}
+        size="sm"
+        footer={
+          <div className="flex gap-2.5 sm:justify-end">
+            <button
+              type="button"
+              onClick={() => setDeleteConfirm({ open: false, id: null, title: '' })}
+              className="flex-1 sm:flex-initial min-h-[44px] sm:min-h-0 px-4 py-2 text-xs font-semibold text-gray-800 dark:text-white bg-gray-200/80 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-xl transition-colors cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={handleDelete}
+              className="flex-1 sm:flex-initial min-h-[44px] sm:min-h-0 px-4 py-2 text-xs font-bold text-white bg-red-600 hover:bg-red-700 rounded-xl shadow-xs transition-colors cursor-pointer"
+            >
+              Sí, Eliminar
+            </button>
           </div>
-        </div>
-      )}
+        }
+      >
+        <p className="text-sm text-slate-600 dark:text-gray-400 leading-relaxed">
+          Estás a punto de eliminar el paquete con tracking <strong className="text-slate-900 dark:text-white">{deleteConfirm.title}</strong>.
+          Esta acción no puede deshacerse.
+        </p>
+      </ResponsiveSheet>
 
       {/* MODAL: Instrucciones y Descarga de la Extensión de Chrome */}
       <ExtensionInstallModal 

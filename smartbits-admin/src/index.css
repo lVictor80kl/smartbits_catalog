@@ -18,6 +18,12 @@
 }
 
 @layer base {
+  html,
+  body {
+    overflow-x: clip;
+    -webkit-tap-highlight-color: transparent;
+  }
+
   body {
     @apply bg-gray-50 text-gray-900 font-sans dark:bg-gray-950 dark:text-gray-100;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
@@ -26,10 +32,80 @@
     transition: background-color 0.2s ease, color 0.2s ease;
   }
 
+  /* Evitar auto-zoom de iOS Safari al enfocar campos en móvil */
+  @media (max-width: 767px) {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+    select,
+    textarea {
+      font-size: 16px;
+    }
+  }
+
   /* Asegurar que el elemento HTML soporte color-scheme para scrollbars y controles nativos */
   html.dark {
     color-scheme: dark;
     background-color: #030712;
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   UTILIDADES RESPONSIVE, SAFE-AREA Y ANIMACIONES DE SHEETS MÓVILES
+   ───────────────────────────────────────────────────────────────────────────── */
+.scrollbar-none {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
+.pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+
+@media (pointer: coarse) {
+  .touch-target {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+@keyframes sheet-slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes sheet-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-sheet-up {
+  animation: sheet-slide-up 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-sheet-backdrop {
+  animation: sheet-fade-in 160ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-sheet-up,
+  .animate-sheet-backdrop {
+    animation: none;
   }
 }
 
@@ -145,6 +221,25 @@
 .dark .text-gray-400:not([class*="dark:text-"]),
 .dark .text-slate-400:not([class*="dark:text-"]) {
   color: #64748b;
+}
+
+/* Restaurar tonos claros reales para utilidades explícitas dark:text-gray/slate-50..300
+   (evita que el remapeo de superficies --color-gray/slate-50..300 vuelva oscuros los títulos) */
+.dark .dark\:text-slate-50,
+.dark .dark\:text-gray-50,
+.dark .dark\:text-slate-100,
+.dark .dark\:text-gray-100 {
+  color: #f8fafc;
+}
+
+.dark .dark\:text-slate-200,
+.dark .dark\:text-gray-200 {
+  color: #e2e8f0;
+}
+
+.dark .dark\:text-slate-300,
+.dark .dark\:text-gray-300 {
+  color: #cbd5e1;
 }
 
 /* 4. Tablas: Headers y Footers limpios y oscuros (sin grises lechosos) */

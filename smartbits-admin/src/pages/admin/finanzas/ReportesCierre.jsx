@@ -587,9 +587,9 @@ export default function ReportesCierre() {
               <div className="bg-white dark:bg-gray-900 rounded-2xl border border-slate-200 dark:border-gray-800 p-5 shadow-sm flex flex-col justify-between">
                 <div className="flex items-center justify-between text-slate-400">
                   <span className="text-[11px] font-bold uppercase tracking-wider">ROI sobre COGS</span>
-                  <TrendingUp className="w-4 h-4 text-violet-500" />
+                  <TrendingUp className="w-4 h-4 text-brand-600 dark:text-brand-400" />
                 </div>
-                <p className="text-2xl sm:text-3xl font-black text-violet-600 dark:text-violet-400 mt-2">
+                <p className="text-2xl sm:text-3xl font-black text-brand-700 dark:text-brand-400 mt-2 tabular-nums">
                   {fmtPct(metricas.roiCogsPct)}
                 </p>
                 <p className="text-[11px] text-slate-500 dark:text-gray-400 mt-1">
@@ -800,70 +800,133 @@ export default function ReportesCierre() {
             No hay cierres mensuales registrados aún. El cierre se generará automáticamente cada 1ro de mes.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm text-slate-600 dark:text-gray-300">
-              <thead className="text-xs text-slate-500 dark:text-gray-400 uppercase bg-slate-50 dark:bg-gray-900/80 border-b border-slate-200 dark:border-gray-800">
-                <tr>
-                  <th className="px-4 py-3.5">Período</th>
-                  <th className="px-4 py-3.5 text-right">Ventas</th>
-                  <th className="px-4 py-3.5 text-right">COGS</th>
-                  <th className="px-4 py-3.5 text-right">G. Op.</th>
-                  <th className="px-4 py-3.5 text-right">G. Neta</th>
-                  <th className="px-4 py-3.5 text-right">Margen Neto</th>
-                  <th className="px-4 py-3.5 text-right">Cap. Ysmael</th>
-                  <th className="px-4 py-3.5 text-right">Cap. Víctor</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-gray-800">
-                {cierresHistorial.map((cierre) => {
-                  const seleccionado = cierre.periodo === periodoKey;
-                  return (
-                    <tr
-                      key={cierre.id}
-                      onClick={() => seleccionarDesdeHistorial(cierre)}
-                      className={`cursor-pointer transition-colors ${
-                        seleccionado
-                          ? 'bg-brand-50/70 dark:bg-brand-950/30'
-                          : 'hover:bg-slate-50 dark:hover:bg-gray-800/40'
-                      }`}
-                    >
-                      <td className="px-4 py-3.5 font-bold text-slate-800 dark:text-gray-100 whitespace-nowrap">
-                        <div className="flex items-center gap-2">
-                          <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                          <span>{cierre.mes}</span>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3.5 text-right text-blue-600 dark:text-blue-400 font-semibold whitespace-nowrap">
-                        {fmt(cierre.ventasTotales)}
-                      </td>
-                      <td className="px-4 py-3.5 text-right text-red-500 whitespace-nowrap">
-                        {fmt(cierre.cogs)}
-                      </td>
-                      <td className="px-4 py-3.5 text-right text-orange-500 whitespace-nowrap">
-                        {fmt(cierre.gastosOp)}
-                      </td>
-                      <td className={`px-4 py-3.5 text-right font-black whitespace-nowrap ${cierre.gananciaNeta >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>
-                        {fmt(cierre.gananciaNeta)}
-                      </td>
-                      <td className="px-4 py-3.5 text-right font-bold whitespace-nowrap">
-                        {fmtPct(cierre.margenNetoPct)}
-                      </td>
-                      <td className="px-4 py-3.5 text-right font-bold text-brand-700 dark:text-brand-400 whitespace-nowrap">
-                        {cierre.capitalCerradoYsmael !== null && cierre.capitalCerradoYsmael !== undefined
-                          ? fmt(cierre.capitalCerradoYsmael)
-                          : fmt(cierre.variacionNetaYsmael)}
-                      </td>
-                      <td className="px-4 py-3.5 text-right font-bold text-brand-700 dark:text-brand-400 whitespace-nowrap">
-                        {cierre.capitalCerradoVictor !== null && cierre.capitalCerradoVictor !== undefined
-                          ? fmt(cierre.capitalCerradoVictor)
-                          : fmt(cierre.variacionNetaVictor)}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <>
+            {/* Vista Tarjetas Móvil (md:hidden) */}
+            <div className="md:hidden divide-y divide-slate-100 dark:divide-gray-800">
+              {cierresHistorial.map((cierre) => {
+                const seleccionado = cierre.periodo === periodoKey;
+                const capYsmael = cierre.capitalCerradoYsmael !== null && cierre.capitalCerradoYsmael !== undefined
+                  ? cierre.capitalCerradoYsmael
+                  : cierre.variacionNetaYsmael;
+                const capVictor = cierre.capitalCerradoVictor !== null && cierre.capitalCerradoVictor !== undefined
+                  ? cierre.capitalCerradoVictor
+                  : cierre.variacionNetaVictor;
+
+                return (
+                  <button
+                    key={cierre.id}
+                    type="button"
+                    onClick={() => seleccionarDesdeHistorial(cierre)}
+                    className={`w-full text-left p-3.5 space-y-2.5 transition-colors cursor-pointer ${
+                      seleccionado
+                        ? 'bg-brand-50/70 dark:bg-brand-950/30 ring-2 ring-inset ring-brand-500/40'
+                        : 'hover:bg-slate-50 dark:hover:bg-gray-800/40'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 font-bold text-slate-900 dark:text-white text-sm">
+                        <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        <span>{cierre.mes}</span>
+                      </div>
+                      <span className={`font-black text-sm tabular-nums ${cierre.gananciaNeta >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>
+                        {fmt(cierre.gananciaNeta)} ({fmtPct(cierre.margenNetoPct)})
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 text-xs">
+                      <div className="p-2 rounded-lg bg-slate-50 dark:bg-gray-800/60">
+                        <span className="text-[10px] font-bold text-slate-400 uppercase block">Ventas</span>
+                        <span className="font-bold text-blue-600 dark:text-blue-400 tabular-nums">{fmt(cierre.ventasTotales)}</span>
+                      </div>
+                      <div className="p-2 rounded-lg bg-slate-50 dark:bg-gray-800/60">
+                        <span className="text-[10px] font-bold text-slate-400 uppercase block">COGS</span>
+                        <span className="font-bold text-red-500 tabular-nums">{fmt(cierre.cogs)}</span>
+                      </div>
+                      <div className="p-2 rounded-lg bg-slate-50 dark:bg-gray-800/60">
+                        <span className="text-[10px] font-bold text-slate-400 uppercase block">G. Op.</span>
+                        <span className="font-bold text-orange-500 tabular-nums">{fmt(cierre.gastosOp)}</span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between text-[11px] pt-1 border-t border-slate-100 dark:border-gray-800">
+                      <span className="text-slate-500 dark:text-gray-400">
+                        Cap. Ysmael: <strong className="text-brand-700 dark:text-brand-400 tabular-nums">{fmt(capYsmael)}</strong>
+                      </span>
+                      <span className="text-slate-500 dark:text-gray-400">
+                        Cap. Víctor: <strong className="text-brand-700 dark:text-brand-400 tabular-nums">{fmt(capVictor)}</strong>
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Vista Tabla Escritorio (hidden md:block) */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left text-sm text-slate-600 dark:text-gray-300">
+                <thead className="text-xs text-slate-500 dark:text-gray-400 uppercase bg-slate-50 dark:bg-gray-900/80 border-b border-slate-200 dark:border-gray-800">
+                  <tr>
+                    <th className="px-4 py-3.5">Período</th>
+                    <th className="px-4 py-3.5 text-right">Ventas</th>
+                    <th className="px-4 py-3.5 text-right">COGS</th>
+                    <th className="px-4 py-3.5 text-right">G. Op.</th>
+                    <th className="px-4 py-3.5 text-right">G. Neta</th>
+                    <th className="px-4 py-3.5 text-right">Margen Neto</th>
+                    <th className="px-4 py-3.5 text-right">Cap. Ysmael</th>
+                    <th className="px-4 py-3.5 text-right">Cap. Víctor</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-gray-800">
+                  {cierresHistorial.map((cierre) => {
+                    const seleccionado = cierre.periodo === periodoKey;
+                    return (
+                      <tr
+                        key={cierre.id}
+                        onClick={() => seleccionarDesdeHistorial(cierre)}
+                        className={`cursor-pointer transition-colors ${
+                          seleccionado
+                            ? 'bg-brand-50/70 dark:bg-brand-950/30'
+                            : 'hover:bg-slate-50 dark:hover:bg-gray-800/40'
+                        }`}
+                      >
+                        <td className="px-4 py-3.5 font-bold text-slate-800 dark:text-gray-100 whitespace-nowrap">
+                          <div className="flex items-center gap-2">
+                            <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            <span>{cierre.mes}</span>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3.5 text-right text-blue-600 dark:text-blue-400 font-semibold whitespace-nowrap">
+                          {fmt(cierre.ventasTotales)}
+                        </td>
+                        <td className="px-4 py-3.5 text-right text-red-500 whitespace-nowrap">
+                          {fmt(cierre.cogs)}
+                        </td>
+                        <td className="px-4 py-3.5 text-right text-orange-500 whitespace-nowrap">
+                          {fmt(cierre.gastosOp)}
+                        </td>
+                        <td className={`px-4 py-3.5 text-right font-black whitespace-nowrap ${cierre.gananciaNeta >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>
+                          {fmt(cierre.gananciaNeta)}
+                        </td>
+                        <td className="px-4 py-3.5 text-right font-bold whitespace-nowrap">
+                          {fmtPct(cierre.margenNetoPct)}
+                        </td>
+                        <td className="px-4 py-3.5 text-right font-bold text-brand-700 dark:text-brand-400 whitespace-nowrap">
+                          {cierre.capitalCerradoYsmael !== null && cierre.capitalCerradoYsmael !== undefined
+                            ? fmt(cierre.capitalCerradoYsmael)
+                            : fmt(cierre.variacionNetaYsmael)}
+                        </td>
+                        <td className="px-4 py-3.5 text-right font-bold text-brand-700 dark:text-brand-400 whitespace-nowrap">
+                          {cierre.capitalCerradoVictor !== null && cierre.capitalCerradoVictor !== undefined
+                            ? fmt(cierre.capitalCerradoVictor)
+                            : fmt(cierre.variacionNetaVictor)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
         </>
