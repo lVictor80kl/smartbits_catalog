@@ -1,8 +1,9 @@
 import { useState, useMemo, useRef, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   BarChart2, TrendingUp, TrendingDown, FileText, Loader2, Calendar,
   Settings, Lock, ArrowLeft, Percent, Activity, ArrowUpRight, ArrowDownRight,
-  Clock, Sparkles, AlertCircle
+  Clock, Sparkles, AlertCircle, Users
 } from 'lucide-react';
 import {
   ResponsiveContainer, ComposedChart, Bar, Line, XAxis, YAxis,
@@ -13,6 +14,7 @@ import { MES_LABELS } from '../../../utils/capitalSocios';
 import { MES_CORTOS, toPeriodoKey } from '../../../utils/autoCierreMensual';
 import { useCierresMensuales, useReporteMensualVivo } from '../../../utils/useReporteMensualVivo';
 import ConfiguracionCorte from './ConfiguracionCorte';
+import CapitalSociosDetalle from './CapitalSociosDetalle';
 
 const fmt = (v) =>
   `$${Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -80,6 +82,16 @@ export default function ReportesCierre() {
 
   const { corte } = useCorteContable();
   const { cierres: cierresHistorial, cierresByPeriodo, loading: loadingCierres } = useCierresMensuales();
+
+  const [searchParams, setSearchParams] = useSearchParams();
+  const subTab = searchParams.get('tab') === 'socios' ? 'socios' : 'mensual';
+  const setSubTab = (tab) => {
+    if (tab === 'socios') {
+      setSearchParams({ tab: 'socios' }, { replace: true });
+    } else {
+      setSearchParams({}, { replace: true });
+    }
+  };
 
   const [mostrarConfigCorte, setMostrarConfigCorte] = useState(false);
   const [selectedYear, setSelectedYear] = useState(anioActual);
@@ -297,6 +309,52 @@ export default function ReportesCierre() {
 
   return (
     <div ref={topRef} className="max-w-6xl mx-auto space-y-6">
+      {/* SUB-PESTAÑAS DE REPORTES Y CIERRES */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex bg-white dark:bg-gray-900 p-1 rounded-xl border border-slate-200 dark:border-gray-800 shadow-xs">
+          <button
+            type="button"
+            onClick={() => setSubTab('mensual')}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+              subTab === 'mensual'
+                ? 'bg-brand-600 text-white shadow-xs'
+                : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-gray-800'
+            }`}
+          >
+            <BarChart2 className="w-4 h-4" />
+            Resumen Mensual y Cierres
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('socios')}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+              subTab === 'socios'
+                ? 'bg-brand-600 text-white shadow-xs'
+                : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-gray-800'
+            }`}
+          >
+            <Users className="w-4 h-4" />
+            Capital de Socios
+          </button>
+        </div>
+
+        {subTab === 'socios' && (
+          <button
+            onClick={() => setMostrarConfigCorte(true)}
+            title="Punto Cero (Corte Contable)"
+            aria-label="Punto Cero (Corte Contable)"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-xs font-bold text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-gray-800 transition-colors cursor-pointer"
+          >
+            <Settings className="w-4 h-4" />
+            Punto Cero
+          </button>
+        )}
+      </div>
+
+      {subTab === 'socios' ? (
+        <CapitalSociosDetalle onAbrirConfigCorte={() => setMostrarConfigCorte(true)} />
+      ) : (
+        <>
       {/* BARRA SUPERIOR: Selector de Periodo + Estado + Exportar PDF + Acceso discreto Punto Cero */}
       <div className="bg-white dark:bg-gray-900 rounded-2xl border border-slate-200 dark:border-gray-800 shadow-sm p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-3">
@@ -808,6 +866,8 @@ export default function ReportesCierre() {
           </div>
         )}
       </div>
+        </>
+      )}
     </div>
   );
 }

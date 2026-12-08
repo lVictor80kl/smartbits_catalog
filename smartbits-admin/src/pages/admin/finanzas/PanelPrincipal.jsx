@@ -367,20 +367,6 @@ export default function PanelPrincipal({ onNavigateTab }) {
 
   const {
     usaCierreBase,
-    capitalBaseYsmael,
-    capitalBaseVictor,
-    gananciaVentas: gananciaVentasPeriodo,
-    totalReembolsos: reembolsosPeriodo,
-    totalGastosOp: gastosOpPeriodo,
-    totalDiferenciales: diferencialesPeriodo,
-    totalRevaluaciones: revaluacionesPeriodo,
-    totalAjustesCaja: ajustesCajaPeriodo,
-    conciliacionPatrimonioYsmael,
-    conciliacionPatrimonioVictor,
-    retirosYsmael,
-    retirosVictor,
-    aportesYsmael,
-    aportesVictor,
     capitalActualYsmael,
     capitalActualVictor,
     capitalTotalSocios,
@@ -392,13 +378,6 @@ export default function PanelPrincipal({ onNavigateTab }) {
     capitalActualYsmael,
     capitalActualVictor,
   });
-
-  const mitadGananciaVentas = gananciaVentasPeriodo / 2;
-  const mitadReembolsos = reembolsosPeriodo / 2;
-  const mitadGastosOp = gastosOpPeriodo / 2;
-  const mitadDiferencial = diferencialesPeriodo / 2;
-  const mitadRevaluacion = revaluacionesPeriodo / 2;
-  const mitadAjustesCaja = ajustesCajaPeriodo / 2;
 
   // 4. Últimos Movimientos Combinados
   const todosMovimientos = [
@@ -473,14 +452,14 @@ export default function PanelPrincipal({ onNavigateTab }) {
     e.preventDefault();
     if (!modalVenta.monto || !modalVenta.concepto) return alert("Completa los campos de concepto y monto.");
     if (!modalVenta.metodo_pago) return alert("Selecciona una cuenta destino para el cobro.");
-    const montoNum = Number(modalVenta.monto);
+    const montoNum = parseDecimalInput(modalVenta.monto);
     if (isNaN(montoNum) || montoNum <= 0) return alert("Monto inválido.");
 
     const cuentaSeleccionada = todasCuentas.find(c => c.key === modalVenta.metodo_pago);
     const esBs = cuentaSeleccionada?.moneda === 'BS';
     const tasaUsada = esBs ? (parseTasaInput(modalVenta.tasa) || tasaCambio) : 1;
     const montoUsd = esBs ? montoNum / tasaUsada : montoNum;
-    const costoUsd = Math.max(Number(modalVenta.costo) || 0, 0);
+    const costoUsd = Math.max(parseDecimalInput(modalVenta.costo) || 0, 0);
 
     // Regla 4: Si costo > 0, exigir cuenta de salida (con descuento en caja) o marcar ya registrado previamente
     const costoDescuentaCaja = costoUsd > 0 && modalVenta.costo_origen === 'cuenta';
@@ -1033,9 +1012,9 @@ export default function PanelPrincipal({ onNavigateTab }) {
       )}
 
       {/* TARJETAS PRINCIPALES DE CAPITAL */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* ACTIVOS DEL NEGOCIO + CONCILIACIÓN */}
-        <div className="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 rounded-2xl p-6 text-white shadow-xl relative overflow-hidden flex flex-col justify-between">
+        <div className="lg:col-span-7 bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 rounded-2xl p-6 text-white shadow-xl relative overflow-hidden flex flex-col justify-between">
           <div className="absolute top-0 right-0 p-4 opacity-10">
             <TrendingUp className="w-24 h-24" />
           </div>
@@ -1091,146 +1070,61 @@ export default function PanelPrincipal({ onNavigateTab }) {
           </div>
         </div>
 
-        {/* CAPITAL YSMAEL */}
-        <div className="bg-white dark:bg-slate-900/90 rounded-2xl border-2 border-brand-100 dark:border-slate-800 p-6 shadow-sm flex flex-col justify-between hover:border-brand-300 dark:hover:border-slate-700 transition-all">
-          <div>
-            <div className="flex items-center justify-between">
-              <h3 className="text-xl font-black text-slate-800 dark:text-slate-100 flex items-center gap-2">
+        {/* CAPITAL NETO ACTUAL DE SOCIOS (RESUMIDO) */}
+        <div className="lg:col-span-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-4">
+          {/* CAPITAL YSMAEL */}
+          <div className="bg-white dark:bg-slate-900/90 rounded-2xl border-2 border-brand-100 dark:border-slate-800 p-5 shadow-sm flex flex-col justify-between hover:border-brand-300 dark:hover:border-slate-700 transition-all">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-lg font-black text-slate-800 dark:text-slate-100 flex items-center gap-2">
                 <span className="w-3 h-3 rounded-full bg-brand-500"></span> Ysmael
               </h3>
-              <span className="text-xs font-bold text-brand-600 dark:text-brand-300 bg-brand-50 dark:bg-brand-950/60 px-2.5 py-1 rounded-lg">50% Utilidades</span>
+              <span className="text-[11px] font-bold text-brand-600 dark:text-brand-300 bg-brand-50 dark:bg-brand-950/60 px-2.5 py-0.5 rounded-lg">50% Utilidades</span>
             </div>
 
-            <div className="mt-4">
-              <p className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Capital Neto Actual</p>
-              <h2 className={`text-3xl font-black mt-1 ${capitalActualYsmael < 0 ? 'text-red-600 dark:text-red-400' : 'text-slate-900 dark:text-slate-100'}`}>
-                {fmt(capitalActualYsmael)}
-              </h2>
+            <div className="mt-3 flex items-end justify-between gap-3">
+              <div>
+                <p className="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Capital Neto Actual</p>
+                <h2 className={`text-2xl sm:text-3xl font-black mt-0.5 ${capitalActualYsmael < 0 ? 'text-red-600 dark:text-red-400' : 'text-slate-900 dark:text-slate-100'}`}>
+                  {fmt(capitalActualYsmael)}
+                </h2>
+              </div>
+              {onNavigateTab && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('reportes?tab=socios')}
+                  className="text-xs font-bold text-brand-600 dark:text-brand-400 hover:text-brand-700 dark:hover:text-brand-300 whitespace-nowrap cursor-pointer"
+                >
+                  Ver desglose →
+                </button>
+              )}
             </div>
           </div>
 
-          <div className="space-y-1.5 mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs">
-            <div className="flex justify-between text-slate-600 dark:text-slate-400">
-              <span>{usaCierreBase ? `Capital cerrado (${ultimoCierre.mes_label || ultimoCierre.periodo})` : 'Capital inicial de corte'}</span>
-              <span className="font-semibold text-slate-800 dark:text-slate-200">{fmt(capitalBaseYsmael)}</span>
-            </div>
-            {Math.abs(conciliacionPatrimonioYsmael) >= 0.005 && (
-              <div className="flex justify-between text-slate-600 dark:text-slate-400">
-                <span>± Conciliación apertura</span>
-                <span className="font-semibold text-indigo-600 dark:text-indigo-400">
-                  {conciliacionPatrimonioYsmael >= 0 ? '+' : '-'}{fmt(Math.abs(conciliacionPatrimonioYsmael))}
-                </span>
-              </div>
-            )}
-            <div className="flex justify-between text-slate-600 dark:text-slate-400">
-              <span>+ 50% Ganancia ventas</span>
-              <span className="font-semibold text-emerald-600 dark:text-emerald-400">+{fmt(mitadGananciaVentas)}</span>
-            </div>
-            {Math.abs(mitadReembolsos) >= 0.005 && (
-              <div className="flex justify-between text-slate-600 dark:text-slate-400">
-                <span>+ 50% Reembolsos</span>
-                <span className="font-semibold text-emerald-600 dark:text-emerald-400">+{fmt(mitadReembolsos)}</span>
-              </div>
-            )}
-            <div className="flex justify-between text-slate-600 dark:text-slate-400">
-              <span>− 50% Gastos operativos</span>
-              <span className="font-semibold text-red-600 dark:text-red-400">-{fmt(mitadGastosOp)}</span>
-            </div>
-            {(Math.abs(mitadDiferencial) >= 0.005 || Math.abs(mitadRevaluacion) >= 0.005) && (
-              <div className="flex justify-between text-slate-600 dark:text-slate-400">
-                <span>± 50% Cambio / Reval. Bs</span>
-                <span className={`font-semibold ${(mitadDiferencial + mitadRevaluacion) >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>
-                  {(mitadDiferencial + mitadRevaluacion) >= 0 ? '+' : '-'}{fmt(Math.abs(mitadDiferencial + mitadRevaluacion))}
-                </span>
-              </div>
-            )}
-            {Math.abs(mitadAjustesCaja) >= 0.005 && (
-              <div className="flex justify-between text-slate-600 dark:text-slate-400">
-                <span>± 50% Ajustes manuales</span>
-                <span className={`font-semibold ${mitadAjustesCaja >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>
-                  {mitadAjustesCaja >= 0 ? '+' : '-'}{fmt(Math.abs(mitadAjustesCaja))}
-                </span>
-              </div>
-            )}
-            <div className="flex justify-between text-slate-600 dark:text-slate-400">
-              <span>(+) Aportes de capital</span>
-              <span className="font-semibold text-blue-600 dark:text-blue-400">+{fmt(aportesYsmael)}</span>
-            </div>
-            <div className="flex justify-between text-slate-600 dark:text-slate-400">
-              <span>− Retiros propios</span>
-              <span className="font-semibold text-red-600 dark:text-red-400">-{fmt(retirosYsmael)}</span>
-            </div>
-          </div>
-        </div>
-
-        {/* CAPITAL VÍCTOR */}
-        <div className="bg-white dark:bg-slate-900/90 rounded-2xl border-2 border-brand-100 dark:border-slate-800 p-6 shadow-sm flex flex-col justify-between hover:border-brand-300 dark:hover:border-slate-700 transition-all">
-          <div>
-            <div className="flex items-center justify-between">
-              <h3 className="text-xl font-black text-slate-800 dark:text-slate-100 flex items-center gap-2">
+          {/* CAPITAL VÍCTOR */}
+          <div className="bg-white dark:bg-slate-900/90 rounded-2xl border-2 border-brand-100 dark:border-slate-800 p-5 shadow-sm flex flex-col justify-between hover:border-brand-300 dark:hover:border-slate-700 transition-all">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-lg font-black text-slate-800 dark:text-slate-100 flex items-center gap-2">
                 <span className="w-3 h-3 rounded-full bg-purple-500"></span> Víctor
               </h3>
-              <span className="text-xs font-bold text-purple-600 dark:text-purple-300 bg-purple-50 dark:bg-purple-950/60 px-2.5 py-1 rounded-lg">50% Utilidades</span>
+              <span className="text-[11px] font-bold text-purple-600 dark:text-purple-300 bg-purple-50 dark:bg-purple-950/60 px-2.5 py-0.5 rounded-lg">50% Utilidades</span>
             </div>
 
-            <div className="mt-4">
-              <p className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Capital Neto Actual</p>
-              <h2 className={`text-3xl font-black mt-1 ${capitalActualVictor < 0 ? 'text-red-600 dark:text-red-400' : 'text-slate-900 dark:text-slate-100'}`}>
-                {fmt(capitalActualVictor)}
-              </h2>
-            </div>
-          </div>
-
-          <div className="space-y-1.5 mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs">
-            <div className="flex justify-between text-slate-600 dark:text-slate-400">
-              <span>{usaCierreBase ? `Capital cerrado (${ultimoCierre.mes_label || ultimoCierre.periodo})` : 'Capital inicial de corte'}</span>
-              <span className="font-semibold text-slate-800 dark:text-slate-200">{fmt(capitalBaseVictor)}</span>
-            </div>
-            {Math.abs(conciliacionPatrimonioVictor) >= 0.005 && (
-              <div className="flex justify-between text-slate-600 dark:text-slate-400">
-                <span>± Conciliación apertura</span>
-                <span className="font-semibold text-indigo-600 dark:text-indigo-400">
-                  {conciliacionPatrimonioVictor >= 0 ? '+' : '-'}{fmt(Math.abs(conciliacionPatrimonioVictor))}
-                </span>
+            <div className="mt-3 flex items-end justify-between gap-3">
+              <div>
+                <p className="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Capital Neto Actual</p>
+                <h2 className={`text-2xl sm:text-3xl font-black mt-0.5 ${capitalActualVictor < 0 ? 'text-red-600 dark:text-red-400' : 'text-slate-900 dark:text-slate-100'}`}>
+                  {fmt(capitalActualVictor)}
+                </h2>
               </div>
-            )}
-            <div className="flex justify-between text-slate-600 dark:text-slate-400">
-              <span>+ 50% Ganancia ventas</span>
-              <span className="font-semibold text-emerald-600 dark:text-emerald-400">+{fmt(mitadGananciaVentas)}</span>
-            </div>
-            {Math.abs(mitadReembolsos) >= 0.005 && (
-              <div className="flex justify-between text-slate-600 dark:text-slate-400">
-                <span>+ 50% Reembolsos</span>
-                <span className="font-semibold text-emerald-600 dark:text-emerald-400">+{fmt(mitadReembolsos)}</span>
-              </div>
-            )}
-            <div className="flex justify-between text-slate-600 dark:text-slate-400">
-              <span>− 50% Gastos operativos</span>
-              <span className="font-semibold text-red-600 dark:text-red-400">-{fmt(mitadGastosOp)}</span>
-            </div>
-            {(Math.abs(mitadDiferencial) >= 0.005 || Math.abs(mitadRevaluacion) >= 0.005) && (
-              <div className="flex justify-between text-slate-600 dark:text-slate-400">
-                <span>± 50% Cambio / Reval. Bs</span>
-                <span className={`font-semibold ${(mitadDiferencial + mitadRevaluacion) >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>
-                  {(mitadDiferencial + mitadRevaluacion) >= 0 ? '+' : '-'}{fmt(Math.abs(mitadDiferencial + mitadRevaluacion))}
-                </span>
-              </div>
-            )}
-            {Math.abs(mitadAjustesCaja) >= 0.005 && (
-              <div className="flex justify-between text-slate-600 dark:text-slate-400">
-                <span>± 50% Ajustes manuales</span>
-                <span className={`font-semibold ${mitadAjustesCaja >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>
-                  {mitadAjustesCaja >= 0 ? '+' : '-'}{fmt(Math.abs(mitadAjustesCaja))}
-                </span>
-              </div>
-            )}
-            <div className="flex justify-between text-slate-600 dark:text-slate-400">
-              <span>(+) Aportes de capital</span>
-              <span className="font-semibold text-blue-600 dark:text-blue-400">+{fmt(aportesVictor)}</span>
-            </div>
-            <div className="flex justify-between text-slate-600 dark:text-slate-400">
-              <span>− Retiros propios</span>
-              <span className="font-semibold text-red-600 dark:text-red-400">-{fmt(retirosVictor)}</span>
+              {onNavigateTab && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('reportes?tab=socios')}
+                  className="text-xs font-bold text-purple-600 dark:text-purple-400 hover:text-purple-700 dark:hover:text-purple-300 whitespace-nowrap cursor-pointer"
+                >
+                  Ver desglose →
+                </button>
+              )}
             </div>
           </div>
         </div>
