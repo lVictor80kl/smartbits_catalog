@@ -15,7 +15,7 @@ import {
 } from '../utils/capitalSocios';
 import {
   X, Truck, PackagePlus, Trash2, Loader2, PlusCircle, CheckCircle2, Banknote,
-  Split, Copy, Layers
+  Split, Copy, Layers, AlertTriangle
 } from 'lucide-react';
 
 const TIPOS = [
@@ -30,6 +30,7 @@ export default function GastosAdicionalesModal({
   item,
   items,
   collectionName = 'laptops',
+  avisoEnvioPendiente = false,
   onClose,
   onSuccess
 }) {
@@ -412,8 +413,8 @@ export default function GastosAdicionalesModal({
   };
 
   return (
-    <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-2xl max-w-2xl w-full border border-gray-100 dark:border-gray-800 flex flex-col max-h-[92vh] animate-in zoom-in-95 duration-200">
+    <div className="fixed inset-0 z-[110] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-xs animate-sheet-backdrop">
+      <div className="bg-white dark:bg-gray-900 rounded-t-2xl sm:rounded-2xl shadow-2xl sm:max-w-2xl w-full border-t sm:border border-gray-100 dark:border-gray-800 flex flex-col max-h-[92dvh] animate-sheet-up overflow-hidden">
 
         {/* Header */}
         <div className="flex items-start justify-between gap-4 p-6 pb-4 border-b border-gray-100 dark:border-gray-800">
@@ -440,6 +441,29 @@ export default function GastosAdicionalesModal({
         </div>
 
         <div className="overflow-y-auto p-6 pt-4 space-y-5">
+
+          {avisoEnvioPendiente && (
+            <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 rounded-xl p-3.5 flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                <div className="text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
+                  <p className="font-bold text-amber-950 dark:text-amber-100">
+                    Envío pendiente por registrar
+                  </p>
+                  <p className="mt-0.5">
+                    Este {collectionName === 'componentes' ? 'componente' : 'equipo'} pasó a <strong>Disponible</strong> y todavía no tiene un gasto de envío registrado. Añádelo ahora para mantener el costo real al día.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-2.5 py-1.5 text-[11px] font-semibold text-amber-800 dark:text-amber-200 bg-white dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 rounded-lg hover:bg-amber-100 dark:hover:bg-amber-900/60 transition-colors shrink-0 cursor-pointer"
+              >
+                Omitir por ahora
+              </button>
+            </div>
+          )}
 
           {/* VISTA EN LOTE: Chips de selección y Selector de Modo */}
           {isBulk && (

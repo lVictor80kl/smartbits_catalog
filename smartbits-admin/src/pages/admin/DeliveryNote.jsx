@@ -10,11 +10,13 @@ import { getCostoTotal } from '../../utils/costos';
 import { registrarSpreadBs } from '../../utils/capitalSocios';
 import TasasCambioModal from '../../components/TasasCambioModal';
 import TasasChipsSelector from '../../components/TasasChipsSelector';
+import MobilePreviewScaler from '../../components/ui/MobilePreviewScaler';
 
 export default function DeliveryNote() {
   const { id } = useParams();
   const [laptop, setLaptop] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [mobileTab, setMobileTab] = useState('edit'); // 'edit' | 'preview'
   const noteRef = useRef(null);
 
   const [showStatusModal, setShowStatusModal] = useState(false);
@@ -516,31 +518,57 @@ export default function DeliveryNote() {
   }
 
   return (
-    <div className="max-w-5xl mx-auto pb-12">
+    <div className="max-w-5xl mx-auto pb-20 md:pb-12">
       {/* Header */}
-      <div className="flex items-center justify-between mb-6">
-        <div className="flex items-center gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 sm:mb-6">
+        <div className="flex items-center gap-3 sm:gap-4 min-w-0">
           <Link
             to="/admin"
-            className="p-2 bg-white border border-gray-200 rounded-lg text-gray-500 hover:text-gray-900 transition-colors shadow-sm"
+            className="w-10 h-10 sm:w-auto sm:h-auto sm:p-2 flex items-center justify-center bg-white border border-gray-200 rounded-xl sm:rounded-lg text-gray-500 hover:text-gray-900 transition-colors shadow-sm shrink-0"
           >
             <ArrowLeft className="w-5 h-5" />
           </Link>
-          <div>
-            <h1 className="text-2xl font-bold text-gray-900">Nota de Entrega</h1>
-            <p className="text-gray-500 text-sm mt-1">Genera la nota para <strong>{laptop.modelo}</strong></p>
+          <div className="min-w-0">
+            <h1 className="text-xl sm:text-2xl font-bold text-gray-900 truncate">Nota de Entrega</h1>
+            <p className="text-gray-500 text-xs sm:text-sm mt-0.5 truncate">Genera la nota para <strong>{laptop.modelo}</strong></p>
           </div>
         </div>
         <button
           onClick={handleDownloadPDF}
-          className="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-lg font-medium transition-colors flex items-center gap-2 shadow-md shadow-blue-500/20"
+          className="hidden md:flex bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-lg font-medium transition-colors items-center gap-2 shadow-md shadow-blue-500/20 shrink-0 cursor-pointer"
         >
           <Download className="w-5 h-5" /> Generar e Imprimir PDF
         </button>
       </div>
 
+      {/* Pestañas Móvil: Editar datos / Vista previa PDF */}
+      <div className="md:hidden grid grid-cols-2 gap-1 p-1 mb-4 bg-gray-200/70 dark:bg-gray-800 rounded-xl">
+        <button
+          type="button"
+          onClick={() => setMobileTab('edit')}
+          className={`min-h-[40px] rounded-lg text-xs font-bold transition-all cursor-pointer ${
+            mobileTab === 'edit'
+              ? 'bg-white dark:bg-gray-900 text-gray-900 dark:text-white shadow-xs'
+              : 'text-gray-600 dark:text-gray-400'
+          }`}
+        >
+          Editar datos
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobileTab('preview')}
+          className={`min-h-[40px] rounded-lg text-xs font-bold transition-all cursor-pointer ${
+            mobileTab === 'preview'
+              ? 'bg-white dark:bg-gray-900 text-gray-900 dark:text-white shadow-xs'
+              : 'text-gray-600 dark:text-gray-400'
+          }`}
+        >
+          Vista previa PDF
+        </button>
+      </div>
+
       {/* Editable fields (NOT part of PDF) */}
-      <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6 mb-6 space-y-4">
+      <div className={`${mobileTab === 'edit' ? 'block' : 'hidden'} md:block bg-white rounded-xl border border-gray-200 shadow-sm p-4 sm:p-6 mb-6 space-y-4`}>
         <h2 className="font-semibold text-gray-900 text-lg">Datos del Cliente</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
@@ -893,11 +921,13 @@ export default function DeliveryNote() {
       </div>
 
       {/* ===== PDF PREVIEW ===== */}
-      <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-        <div className="bg-gray-50 px-6 py-3 border-b border-gray-200">
+      <div className={`${mobileTab === 'preview' ? 'block' : 'hidden'} md:block bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden`}>
+        <div className="bg-gray-50 px-4 sm:px-6 py-3 border-b border-gray-200 flex items-center justify-between">
           <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Vista previa del PDF</span>
+          <span className="md:hidden text-[11px] text-gray-400">Ajustada al ancho de pantalla</span>
         </div>
 
+        <MobilePreviewScaler paperWidth={720}>
         <div ref={noteRef} style={{ padding: '40px', fontFamily: "'Segoe UI', Tahoma, Geneva, Verdana, sans-serif", color: '#222', background: '#fff', maxWidth: '720px', margin: '0 auto' }}>
           {/* Logo + Title */}
           <div style={{ textAlign: 'center', marginBottom: '24px' }}>
@@ -1070,6 +1100,18 @@ export default function DeliveryNote() {
             Compra inteligente, compra en Smartbits.
           </div>
         </div>
+        </MobilePreviewScaler>
+      </div>
+
+      {/* Barra fija inferior móvil para Generar e Imprimir PDF */}
+      <div className="md:hidden fixed bottom-[calc(4.25rem+env(safe-area-inset-bottom))] left-0 right-0 z-20 px-3 py-2.5 bg-white/95 dark:bg-gray-900/95 backdrop-blur-md border-t border-gray-200 dark:border-gray-800">
+        <button
+          type="button"
+          onClick={handleDownloadPDF}
+          className="w-full min-h-[44px] bg-blue-600 hover:bg-blue-700 text-white px-4 py-2.5 rounded-xl font-bold text-sm transition-colors flex items-center justify-center gap-2 shadow-md shadow-blue-500/20 cursor-pointer"
+        >
+          <Download className="w-4 h-4" /> Generar e Imprimir PDF
+        </button>
       </div>
 
       {/* Modern Availability Update Modal */}

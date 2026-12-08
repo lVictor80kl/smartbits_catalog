@@ -1,9 +1,8 @@
 import { useState, useEffect } from 'react';
 import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
-import { 
-  Laptop, LayoutDashboard, PlusCircle, LogOut, CloudLightning, 
-  Package, Wrench, DollarSign, Menu, X, ExternalLink, Truck, ShoppingBag,
-  Sun, Moon
+import {
+  LayoutDashboard, LogOut, Package, Wrench, DollarSign,
+  ExternalLink, ShoppingBag, Sun, Moon, MoreVertical
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -14,13 +13,14 @@ import { normalizarTasas, esTasaAceptable } from '../../utils/tasasCambio';
 import { useCorteContable } from '../../utils/useCorteContable';
 import { ejecutarAutoCierresPendientes } from '../../utils/autoCierreMensual';
 import { actualizarTasaConRevaluacion } from '../../utils/capitalSocios';
+import ActionSheet from '../ui/ActionSheet';
 
 export default function AdminLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const { logout } = useAuth();
   const { isDark, toggleTheme } = useTheme();
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [accountSheetOpen, setAccountSheetOpen] = useState(false);
   const [pendientesEbay, setPendientesEbay] = useState(0);
   const { corte, loading: loadingCorte } = useCorteContable();
 
@@ -114,21 +114,44 @@ export default function AdminLayout() {
     return () => unsubscribe();
   }, []);
 
-  // Close mobile drawer when route changes
+  // Close mobile account sheet when route changes
   useEffect(() => {
-    setMobileMenuOpen(false);
+    setAccountSheetOpen(false);
   }, [location.pathname]);
 
   const navItems = [
-    { path: '/admin', label: 'Inventario', icon: LayoutDashboard },
-    { path: '/admin/components', label: 'Componentes', icon: Package },
-    { path: '/admin/compras-ebay', label: 'Compras y Logística', icon: ShoppingBag, badge: pendientesEbay },
-    { path: '/admin/service', label: 'Servicio Técnico', icon: Wrench },
-    { path: '/admin/finanzas', label: 'Finanzas', icon: DollarSign },
+    { path: '/admin', label: 'Inventario', shortLabel: 'Inventario', icon: LayoutDashboard },
+    { path: '/admin/components', label: 'Componentes', shortLabel: 'Piezas', icon: Package },
+    { path: '/admin/compras-ebay', label: 'Compras y Logística', shortLabel: 'Compras', icon: ShoppingBag, badge: pendientesEbay },
+    { path: '/admin/service', label: 'Servicio Técnico', shortLabel: 'Servicio', icon: Wrench },
+    { path: '/admin/finanzas', label: 'Finanzas', shortLabel: 'Finanzas', icon: DollarSign },
   ];
 
+  const getCurrentTitle = () => {
+    const p = location.pathname;
+    if (p === '/admin') return 'Inventario';
+    if (p === '/admin/new') return 'Nueva Laptop';
+    if (p.startsWith('/admin/edit/')) return 'Editar Laptop';
+    if (p.startsWith('/admin/delivery/')) return 'Nota de Entrega';
+    if (p === '/admin/components') return 'Componentes';
+    if (p === '/admin/components/new') return 'Nuevo Componente';
+    if (p.startsWith('/admin/components/edit/')) return 'Editar Componente';
+    if (p.startsWith('/admin/components/delivery/')) return 'Nota de Entrega';
+    if (p.startsWith('/admin/compras-ebay')) return 'Compras y Logística';
+    if (p.startsWith('/admin/service')) return 'Servicio Técnico';
+    if (p.startsWith('/admin/finanzas')) return 'Finanzas';
+    return 'Admin Panel';
+  };
+
   const checkIsActive = (path) => {
-    if (path === '/admin') return location.pathname === '/admin';
+    if (path === '/admin') {
+      return (
+        location.pathname === '/admin' ||
+        location.pathname === '/admin/new' ||
+        location.pathname.startsWith('/admin/edit/') ||
+        location.pathname.startsWith('/admin/delivery/')
+      );
+    }
     return location.pathname.startsWith(path);
   };
 
@@ -213,142 +236,119 @@ export default function AdminLayout() {
         </div>
       </aside>
 
-      {/* Mobile Top Header */}
-      <header className="md:hidden h-16 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 flex items-center justify-between px-4 sticky top-0 z-30 shadow-xs transition-colors duration-200">
-        <div className="flex items-center gap-3">
-          <button
-            onClick={() => setMobileMenuOpen(prev => !prev)}
-            className="p-2 text-gray-700 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg transition-colors"
-            aria-label="Abrir menú"
-          >
-            {mobileMenuOpen ? <X className="h-6 w-6 text-brand-600 dark:text-brand-400" /> : <Menu className="h-6 w-6" />}
-          </button>
-
-          <div className="flex items-center gap-2">
-            <img src="/logo-min.png" alt="Logo" className="w-7 h-7 object-contain" />
-            <span className="font-extrabold text-slate-800 dark:text-gray-100 text-base tracking-tight">Admin Panel</span>
+      {/* Mobile Top Header (minimalista) */}
+      <header className="md:hidden pt-safe bg-white/95 dark:bg-gray-900/95 backdrop-blur-md border-b border-gray-200 dark:border-gray-800 sticky top-0 z-30 transition-colors duration-200">
+        <div className="h-14 flex items-center justify-between gap-2 px-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <img src="/logo-min.png" alt="Smartbits" className="w-7 h-7 object-contain shrink-0" />
+            <span className="font-extrabold text-slate-900 dark:text-white text-base tracking-tight truncate">
+              {getCurrentTitle()}
+            </span>
           </div>
-        </div>
 
-        <div className="flex items-center gap-2">
-          {/* Theme Toggle Button Mobile */}
-          <button
-            onClick={toggleTheme}
-            className="p-2 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg transition-colors cursor-pointer"
-            title={isDark ? "Modo claro" : "Modo oscuro"}
-            aria-label="Alternar tema"
-          >
-            {isDark ? <Sun className="h-5 w-5 text-amber-400" /> : <Moon className="h-5 w-5" />}
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="w-11 h-11 flex items-center justify-center text-gray-600 dark:text-white hover:bg-gray-100 dark:hover:bg-gray-800 active:scale-95 rounded-xl transition-all cursor-pointer"
+              title={isDark ? 'Modo claro' : 'Modo oscuro'}
+              aria-label="Alternar tema claro/oscuro"
+            >
+              {isDark ? <Sun className="h-5 w-5 text-amber-400" /> : <Moon className="h-5 w-5" />}
+            </button>
 
-          <a
-            href={catalogUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="px-2.5 py-1 text-xs font-bold text-brand-600 dark:text-brand-400 bg-brand-50 dark:bg-brand-950/50 rounded-md flex items-center gap-1 border border-transparent dark:border-brand-800/30"
-          >
-            Tienda
-          </a>
-          <button
-            onClick={handleLogout}
-            className="p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-950/50 rounded-md transition-colors cursor-pointer"
-            title="Cerrar sesión"
-          >
-            <LogOut className="h-5 w-5" />
-          </button>
+            <button
+              type="button"
+              onClick={() => setAccountSheetOpen(true)}
+              className="w-11 h-11 flex items-center justify-center text-gray-700 dark:text-white hover:bg-gray-100 dark:hover:bg-gray-800 active:scale-95 rounded-xl transition-all cursor-pointer"
+              title="Opciones de cuenta"
+              aria-label="Opciones de cuenta y tienda"
+            >
+              <MoreVertical className="h-5 w-5" />
+            </button>
+          </div>
         </div>
       </header>
 
-      {/* Mobile Menu Overlay / Drawer */}
-      {mobileMenuOpen && (
-        <div className="md:hidden fixed inset-0 z-40 flex flex-col pt-16">
-          {/* Backdrop */}
-          <div
-            className="fixed inset-0 bg-slate-900/60 dark:bg-black/75 backdrop-blur-sm transition-opacity"
-            onClick={() => setMobileMenuOpen(false)}
-          />
-
-          {/* Menu Drawer */}
-          <div className="relative bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 shadow-xl p-4 z-50 space-y-3 animate-in slide-in-from-top duration-200">
-            <p className="text-xs font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider px-2 pt-1">Módulos del Sistema</p>
-            <nav className="space-y-1">
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                const isActive = checkIsActive(item.path);
-                return (
-                  <Link
-                    key={item.path}
-                    to={item.path}
-                    onClick={() => setMobileMenuOpen(false)}
-                    className={`flex items-center gap-3 px-3 py-3 rounded-xl transition-all font-semibold text-sm ${
-                      isActive
-                        ? 'bg-brand-600 text-white shadow-md shadow-brand-500/20'
-                        : 'text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-gray-800'
-                    }`}
-                  >
-                    <Icon className={`h-5 w-5 ${isActive ? 'text-white' : 'text-slate-500 dark:text-gray-400'}`} />
-                    <span className="flex-1">{item.label}</span>
-                    {item.badge > 0 && (
-                      <span className="flex items-center justify-center min-w-[20px] h-5 px-1.5 text-[11px] font-extrabold rounded-full bg-red-600 text-white shadow-xs animate-pulse">
-                        {item.badge}
-                      </span>
-                    )}
-                  </Link>
-                );
-              })}
-            </nav>
-
-            <div className="pt-2 border-t border-gray-100 dark:border-gray-800 flex gap-2">
-              <a
-                href={catalogUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex-1 flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-bold text-brand-700 dark:text-brand-300 bg-brand-50 dark:bg-brand-950/40 rounded-xl hover:bg-brand-100 dark:hover:bg-brand-900/50"
-              >
-                <ExternalLink className="h-4 w-4" />
-                Catálogo Público
-              </a>
-              <button
-                onClick={handleLogout}
-                className="flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 rounded-xl hover:bg-red-100 dark:hover:bg-red-900/50"
-              >
-                <LogOut className="h-4 w-4" />
-                Salir
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Mobile Account / Utility ActionSheet */}
+      <ActionSheet
+        open={accountSheetOpen}
+        onClose={() => setAccountSheetOpen(false)}
+        title="Opciones"
+        actions={[
+          {
+            key: 'catalog',
+            label: 'Catálogo Público',
+            icon: ExternalLink,
+            href: catalogUrl,
+            target: '_blank',
+            variant: 'primary',
+          },
+          {
+            key: 'logout',
+            label: 'Cerrar Sesión',
+            icon: LogOut,
+            onClick: handleLogout,
+            variant: 'danger',
+          },
+        ]}
+      />
 
       {/* Main Content Area */}
-      <main className="flex-1 flex flex-col min-h-0 overflow-hidden">
-        <div className="flex-1 overflow-auto p-4 md:p-8 pb-20 md:pb-8">
+      <main className="flex-1 flex flex-col min-h-0 min-w-0">
+        <div className="flex-1 min-w-0 p-3 sm:p-4 md:p-8 pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-8">
           <Outlet />
         </div>
       </main>
 
       {/* Mobile Bottom Fixed Navigation Bar */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white dark:bg-gray-900 border-t border-gray-200 dark:border-gray-800 flex justify-around items-center h-16 shadow-lg px-1 transition-colors duration-200">
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const isActive = checkIsActive(item.path);
-          return (
-            <Link
-              key={item.path}
-              to={item.path}
-              className={`flex flex-col items-center justify-center flex-1 h-full py-1 text-center transition-colors ${
-                isActive
-                  ? 'text-brand-600 dark:text-brand-400 font-bold'
-                  : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 font-normal'
-              }`}
-            >
-              <div className={`p-1 rounded-lg ${isActive ? 'bg-brand-50 dark:bg-brand-950/60' : ''}`}>
-                <Icon className={`h-5 w-5 ${isActive ? 'text-brand-600 dark:text-brand-400' : 'text-gray-400 dark:text-gray-500'}`} />
-              </div>
-              <span className="text-[10px] tracking-tight leading-none mt-0.5">{item.label}</span>
-            </Link>
-          );
-        })}
+      <nav
+        aria-label="Navegación principal"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 dark:bg-gray-900/95 backdrop-blur-md border-t border-gray-200 dark:border-gray-800 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_20px_-6px_rgba(0,0,0,0.08)] dark:shadow-[0_-4px_20px_-6px_rgba(0,0,0,0.45)] transition-colors duration-200"
+      >
+        <div className="flex justify-around items-stretch h-16 px-1">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const isActive = checkIsActive(item.path);
+            return (
+              <Link
+                key={item.path}
+                to={item.path}
+                aria-current={isActive ? 'page' : undefined}
+                className={`flex flex-col items-center justify-center flex-1 min-w-0 py-1.5 px-0.5 text-center transition-colors ${
+                  isActive
+                    ? 'text-brand-600 dark:text-brand-400 font-bold'
+                    : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 font-medium'
+                }`}
+              >
+                <div
+                  className={`relative px-3 py-1 rounded-full transition-colors ${
+                    isActive ? 'bg-brand-50 dark:bg-brand-950/70' : ''
+                  }`}
+                >
+                  <Icon
+                    className={`h-5 w-5 ${
+                      isActive
+                        ? 'text-brand-600 dark:text-brand-400'
+                        : 'text-gray-400 dark:text-gray-500'
+                    }`}
+                  />
+                  {item.badge > 0 && (
+                    <span
+                      aria-label={`${item.badge} pendientes`}
+                      className="absolute -top-1 -right-0.5 min-w-[18px] h-[18px] px-1 flex items-center justify-center text-[10px] font-extrabold leading-none rounded-full bg-red-600 text-white ring-2 ring-white dark:ring-gray-900"
+                    >
+                      {item.badge > 99 ? '99+' : item.badge}
+                    </span>
+                  )}
+                </div>
+                <span className="text-[11px] tracking-tight leading-tight mt-0.5 truncate max-w-full">
+                  {item.shortLabel}
+                </span>
+              </Link>
+            );
+          })}
+        </div>
       </nav>
     </div>
   );

@@ -147,8 +147,8 @@ export default function TasasCambioModal({ isOpen, onClose }) {
   ];
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 md:p-6 overflow-hidden animate-in fade-in duration-200">
-      <div className="bg-white dark:bg-gray-900 rounded-3xl shadow-2xl w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden border border-slate-200 dark:border-gray-800 my-auto">
+    <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 md:p-6 overflow-hidden animate-sheet-backdrop">
+      <div className="bg-white dark:bg-gray-900 rounded-t-3xl sm:rounded-3xl shadow-2xl w-full sm:max-w-2xl max-h-[92dvh] flex flex-col overflow-hidden border-t sm:border border-slate-200 dark:border-gray-800 sm:my-auto animate-sheet-up">
         
         {/* Cabecera del Modal con Alto Contraste (Fija, no se oculta) */}
         <div className="p-4 sm:p-5 bg-slate-900 dark:bg-gray-950 text-white flex items-center justify-between border-b border-slate-800 shrink-0">

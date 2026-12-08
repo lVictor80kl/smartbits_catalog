@@ -538,7 +538,7 @@ export default function InteligenciaVentas() {
                     return (
                       <div
                         key={card.id}
-                        className={`rounded-2xl border border-l-4 ${sev.border} ${sev.accent} ${sev.bg} p-4 shadow-sm flex flex-col justify-between gap-3`}
+                        className={`rounded-2xl border ${sev.border} ${sev.bg} p-4 shadow-sm flex flex-col justify-between gap-3`}
                       >
                         <div className="space-y-2">
                           <div className="flex items-start justify-between gap-2">
@@ -840,7 +840,30 @@ export default function InteligenciaVentas() {
                 <h4 className="text-sm font-bold text-slate-800 dark:text-slate-200 mb-3">
                   Bandas de Precio: Ventas vs Stock Actual
                 </h4>
-                <div className="overflow-x-auto">
+                {/* Bandas de Precio: Tarjetas móvil (md:hidden) + Tabla escritorio (hidden md:block) */}
+                <div className="md:hidden space-y-2">
+                  {catalogo.porBandaPrecio.map((b) => (
+                    <div key={b.name} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/60 space-y-1.5 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-slate-900 dark:text-white">{b.name}</span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            b.unidades >= 2 && b.stockDisponible + b.stockComingSoon <= 1
+                              ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-200'
+                              : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                          }`}
+                        >
+                          {b.stockDisponible} disp. / {b.stockComingSoon} cam.
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                        <span>{b.unidades} vend. · ROI {b.roiPct}% · {b.diasProm !== null ? `${b.diasProm}d` : '—'}</span>
+                        <span className="font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">{fmtUsdInt(b.ganancia)}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="hidden md:block overflow-x-auto">
                   <table className="w-full text-left text-xs text-slate-600 dark:text-slate-300">
                     <thead className="text-[11px] uppercase bg-slate-50 dark:bg-slate-800/70 text-slate-500 dark:text-slate-400">
                       <tr>
@@ -918,7 +941,34 @@ export default function InteligenciaVentas() {
               <h4 className="text-sm font-bold text-slate-800 dark:text-slate-200 mb-2">
                 Matriz de Rentabilidad y Velocidad por Marca
               </h4>
-              <div className="overflow-x-auto">
+              {/* Matriz de Marcas: Tarjetas móvil + Tabla escritorio */}
+              <div className="md:hidden space-y-2">
+                {catalogo.porMarca.map((m) => (
+                  <div key={m.name} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/60 space-y-2 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-slate-900 dark:text-white text-sm">{m.name}</span>
+                      <span className="font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                        {fmtUsd(m.ganancia)} ({m.margenRealPct}%)
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                      <div>Unid: <strong className="text-slate-800 dark:text-white">{m.unidades}</strong></div>
+                      <div>ROI: <strong className="text-slate-800 dark:text-white">{m.roiPct}%</strong></div>
+                      <div className="text-right text-blue-600 dark:text-blue-400 font-bold">
+                        {m.gananciaPorDia !== null ? `$${m.gananciaPorDia.toFixed(2)}/d` : '—'}
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 pt-1 border-t border-slate-200/60 dark:border-slate-700/60">
+                      <span>Ingresos: {fmtUsd(m.ingresos)}</span>
+                      <span>
+                        {m.diasProm !== null ? `${m.diasProm} d` : '—'}
+                        {m.gastoPostventa > 0 ? ` · Postv. -${fmtUsd(m.gastoPostventa)}` : ''}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left text-xs text-slate-600 dark:text-slate-300">
                   <thead className="text-[11px] uppercase bg-slate-50 dark:bg-slate-800/70 text-slate-500 dark:text-slate-400">
                     <tr>
@@ -986,7 +1036,29 @@ export default function InteligenciaVentas() {
                   </button>
                 </div>
               </div>
-              <div className="overflow-x-auto">
+              {/* Top Modelos: Tarjetas móvil + Tabla escritorio */}
+              <div className="md:hidden space-y-2">
+                {(topModo === 'ganancia' ? catalogo.topRentables : catalogo.topRapidas).map((l) => (
+                  <div key={l.id} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/60 space-y-1.5 text-xs">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-bold text-slate-900 dark:text-white break-words">{l.modelo}</p>
+                        <p className="text-[11px] text-slate-400">{l.marca} · {l.diasInv !== null ? `${l.diasInv} d en inv.` : '—'}</p>
+                      </div>
+                      <span className="font-bold text-emerald-600 dark:text-emerald-400 tabular-nums shrink-0">
+                        {fmtUsd(l.ganancia)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 pt-1 border-t border-slate-200/60 dark:border-slate-700/60">
+                      <span>Costo {fmtUsd(l.costoTotal)} → Venta {fmtUsd(l.precioVenta)}</span>
+                      <span className="font-bold text-blue-600 dark:text-blue-400">
+                        {l.roiPct}% · {l.gananciaPorDia !== null ? `$${l.gananciaPorDia.toFixed(2)}/d` : '—'}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left text-xs text-slate-600 dark:text-slate-300">
                   <thead className="text-[11px] uppercase bg-slate-50 dark:bg-slate-800/70 text-slate-500 dark:text-slate-400">
                     <tr>
@@ -1101,7 +1173,43 @@ export default function InteligenciaVentas() {
                 <h4 className="text-sm font-bold text-slate-800 dark:text-slate-200 mb-2">
                   Equipos en Atención / Estancados (+{UMBRALES_DEFAULT.diasAtencion} días)
                 </h4>
-                <div className="overflow-x-auto">
+                {/* Estancados: Tarjetas móvil + Tabla escritorio */}
+                <div className="md:hidden space-y-2">
+                  {inventario.equiposEstancados.map((item) => (
+                    <div key={item.id} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/60 space-y-2 text-xs">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-bold text-slate-900 dark:text-white break-words">{item.nombre}</p>
+                          <p className="text-[11px] text-slate-400">{item.marca} · {item.dias} días</p>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase shrink-0 ${
+                            item.nivel === 'critica'
+                              ? 'bg-rose-100 text-rose-700 dark:bg-rose-900/50 dark:text-rose-300'
+                              : item.nivel === 'estancada'
+                                ? 'bg-orange-100 text-orange-700 dark:bg-orange-900/50 dark:text-orange-300'
+                                : 'bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300'
+                          }`}
+                        >
+                          {item.nivel}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/60 dark:border-slate-700/60">
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                          Actual: <strong className="text-slate-800 dark:text-white">{fmtUsd(item.precioActual)}</strong> · Sug.:{' '}
+                          <strong className="text-emerald-600 dark:text-emerald-400">{fmtUsd(item.precioSugeridoLiquidacion)}</strong>
+                        </div>
+                        <Link
+                          to={item.editPath}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-brand-600 text-white text-[11px] font-bold shrink-0"
+                        >
+                          Editar <ExternalLink className="w-3 h-3" />
+                        </Link>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="hidden md:block overflow-x-auto">
                   <table className="w-full text-left text-xs text-slate-600 dark:text-slate-300">
                     <thead className="text-[11px] uppercase bg-slate-50 dark:bg-slate-800/70 text-slate-500 dark:text-slate-400">
                       <tr>
@@ -1235,7 +1343,31 @@ export default function InteligenciaVentas() {
                 <h4 className="text-sm font-bold text-slate-800 dark:text-slate-200 mb-2">
                   Top Clientes del Periodo ({comercial.clientes.recurrentes} recurrentes)
                 </h4>
-                <div className="overflow-x-auto">
+                {/* Top Clientes: Tarjetas móvil + Tabla escritorio */}
+                <div className="md:hidden space-y-2">
+                  {comercial.clientes.topClientes.map((c) => (
+                    <div key={c.key} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/60 space-y-1 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-slate-900 dark:text-white truncate">
+                          {c.nombre}
+                          {c.compras > 1 && (
+                            <span className="ml-1.5 px-1.5 py-0.5 text-[10px] rounded-full bg-purple-100 text-purple-700 dark:bg-purple-900/50 dark:text-purple-300">
+                              Recurrente
+                            </span>
+                          )}
+                        </span>
+                        <span className="font-bold text-emerald-600 dark:text-emerald-400 tabular-nums shrink-0">
+                          +{fmtUsd(c.gananciaGenerada)}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                        <span className="truncate">{[c.cedula, c.telefono].filter(Boolean).join(' · ') || '—'}</span>
+                        <span className="shrink-0">{c.compras} comp. · <strong className="text-slate-800 dark:text-white">{fmtUsd(c.totalGastado)}</strong></span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="hidden md:block overflow-x-auto">
                   <table className="w-full text-left text-xs text-slate-600 dark:text-slate-300">
                     <thead className="text-[11px] uppercase bg-slate-50 dark:bg-slate-800/70 text-slate-500 dark:text-slate-400">
                       <tr>

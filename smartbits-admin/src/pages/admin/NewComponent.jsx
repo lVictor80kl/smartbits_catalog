@@ -7,6 +7,7 @@ import { uploadToCloudinary } from '../../utils/imageOptimizer';
 import { syncTrackingFromEbay } from '../../utils/syncTrackingFromEbay';
 import { useCuentasCaja } from '../../utils/useCuentasCaja';
 import { obtenerComisionDeCuenta } from '../../utils/bancos';
+import GastosAdicionalesModal from '../../components/GastosAdicionalesModal';
 
 export default function NewComponent() {
   const navigate = useNavigate();
@@ -16,6 +17,7 @@ export default function NewComponent() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [duplicateComponent, setDuplicateComponent] = useState(null);
   const [showSuccess, setShowSuccess] = useState(false);
+  const [envioPendienteItem, setEnvioPendienteItem] = useState(null);
   const [imageFiles, setImageFiles] = useState([]);
   const [imagePreviews, setImagePreviews] = useState([]);
   const [existingImages, setExistingImages] = useState(() => ebayData?.foto_url ? [ebayData.foto_url] : []);
@@ -392,6 +394,16 @@ export default function NewComponent() {
         } catch (eErr) {
           console.warn('Error actualizando compras_ebay o trackings:', eErr);
         }
+      }
+
+      if (formData.disponibilidad === 'Disponible') {
+        setIsSubmitting(false);
+        setUploadProgress('');
+        setEnvioPendienteItem({
+          ...componentData,
+          id: newCompRef.id,
+        });
+        return;
       }
 
       setShowSuccess(true);
@@ -1008,17 +1020,17 @@ export default function NewComponent() {
               </div>
             </div>
 
-            <div className="flex justify-end pt-4 gap-3">
+            <div className="sticky bottom-[calc(4.25rem+env(safe-area-inset-bottom))] md:static z-20 -mx-3 sm:mx-0 px-3 sm:px-0 py-3 sm:pt-4 sm:pb-0 bg-white/95 dark:bg-gray-900/95 sm:bg-transparent dark:sm:bg-transparent border-t sm:border-0 border-gray-200 dark:border-gray-800 backdrop-blur-xs flex sm:justify-end gap-3">
               <Link
                 to="/admin/components"
-                className="px-6 py-2.5 bg-white border border-gray-300 text-gray-700 font-medium rounded-lg hover:bg-gray-50 transition-colors"
+                className="flex-1 sm:flex-initial min-h-[44px] flex items-center justify-center px-5 py-2.5 bg-white border border-gray-300 text-gray-700 font-semibold rounded-xl sm:rounded-lg hover:bg-gray-50 transition-colors text-sm"
               >
                 Cancelar
               </Link>
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="px-6 py-2.5 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700 transition-colors flex items-center justify-center gap-2 min-w-[180px] disabled:opacity-70 disabled:cursor-not-allowed shadow-md shadow-blue-500/20"
+                className="flex-1 sm:flex-initial min-h-[44px] px-5 py-2.5 bg-blue-600 text-white font-bold rounded-xl sm:rounded-lg hover:bg-blue-700 transition-colors flex items-center justify-center gap-2 sm:min-w-[180px] disabled:opacity-70 disabled:cursor-not-allowed shadow-md shadow-blue-500/20 text-sm cursor-pointer"
               >
                 {isSubmitting ? (
                   <>
@@ -1035,6 +1047,23 @@ export default function NewComponent() {
             </div>
           </form>
         </>
+      )}
+
+      {envioPendienteItem && (
+        <GastosAdicionalesModal
+          item={envioPendienteItem}
+          collectionName="componentes"
+          avisoEnvioPendiente={true}
+          onClose={() => {
+            setEnvioPendienteItem(null);
+            navigate('/admin/components');
+          }}
+          onSuccess={() => {
+            setEnvioPendienteItem(null);
+            setShowSuccess(true);
+            setTimeout(() => navigate('/admin/components'), 1200);
+          }}
+        />
       )}
     </div>
   );

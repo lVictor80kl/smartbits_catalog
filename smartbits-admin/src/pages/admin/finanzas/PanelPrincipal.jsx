@@ -1075,7 +1075,7 @@ export default function PanelPrincipal({ onNavigateTab }) {
           {/* CAPITAL YSMAEL */}
           <div className="bg-white dark:bg-slate-900/90 rounded-2xl border-2 border-brand-100 dark:border-slate-800 p-5 shadow-sm flex flex-col justify-between hover:border-brand-300 dark:hover:border-slate-700 transition-all">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-lg font-black text-slate-800 dark:text-slate-100 flex items-center gap-2">
+              <h3 className="text-lg font-black text-slate-800 dark:text-white flex items-center gap-2">
                 <span className="w-3 h-3 rounded-full bg-brand-500"></span> Ysmael
               </h3>
               <span className="text-[11px] font-bold text-brand-600 dark:text-brand-300 bg-brand-50 dark:bg-brand-950/60 px-2.5 py-0.5 rounded-lg">50% Utilidades</span>
@@ -1084,7 +1084,7 @@ export default function PanelPrincipal({ onNavigateTab }) {
             <div className="mt-3 flex items-end justify-between gap-3">
               <div>
                 <p className="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Capital Neto Actual</p>
-                <h2 className={`text-2xl sm:text-3xl font-black mt-0.5 ${capitalActualYsmael < 0 ? 'text-red-600 dark:text-red-400' : 'text-slate-900 dark:text-slate-100'}`}>
+                <h2 className={`text-2xl sm:text-3xl font-black mt-0.5 tabular-nums ${capitalActualYsmael < 0 ? 'text-red-600 dark:text-red-400' : 'text-slate-900 dark:text-white'}`}>
                   {fmt(capitalActualYsmael)}
                 </h2>
               </div>
@@ -1103,7 +1103,7 @@ export default function PanelPrincipal({ onNavigateTab }) {
           {/* CAPITAL VÍCTOR */}
           <div className="bg-white dark:bg-slate-900/90 rounded-2xl border-2 border-brand-100 dark:border-slate-800 p-5 shadow-sm flex flex-col justify-between hover:border-brand-300 dark:hover:border-slate-700 transition-all">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-lg font-black text-slate-800 dark:text-slate-100 flex items-center gap-2">
+              <h3 className="text-lg font-black text-slate-800 dark:text-white flex items-center gap-2">
                 <span className="w-3 h-3 rounded-full bg-purple-500"></span> Víctor
               </h3>
               <span className="text-[11px] font-bold text-purple-600 dark:text-purple-300 bg-purple-50 dark:bg-purple-950/60 px-2.5 py-0.5 rounded-lg">50% Utilidades</span>
@@ -1112,7 +1112,7 @@ export default function PanelPrincipal({ onNavigateTab }) {
             <div className="mt-3 flex items-end justify-between gap-3">
               <div>
                 <p className="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Capital Neto Actual</p>
-                <h2 className={`text-2xl sm:text-3xl font-black mt-0.5 ${capitalActualVictor < 0 ? 'text-red-600 dark:text-red-400' : 'text-slate-900 dark:text-slate-100'}`}>
+                <h2 className={`text-2xl sm:text-3xl font-black mt-0.5 tabular-nums ${capitalActualVictor < 0 ? 'text-red-600 dark:text-red-400' : 'text-slate-900 dark:text-white'}`}>
                   {fmt(capitalActualVictor)}
                 </h2>
               </div>
@@ -1133,7 +1133,7 @@ export default function PanelPrincipal({ onNavigateTab }) {
       {/* ACCIONES RÁPIDAS */}
       <div className="bg-white dark:bg-slate-900/90 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm p-4 sm:p-5">
         <p className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-3">Acciones Rápidas del Día</p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3">
           <button
             onClick={() => setModalGasto(p => ({ ...p, open: true, tasa: tasaCambio.toString() }))}
             className="flex items-center justify-center gap-2 p-3.5 rounded-xl bg-orange-50 hover:bg-orange-100 text-orange-800 font-bold text-xs border border-orange-200/80 transition-colors"
@@ -1470,8 +1470,8 @@ export default function PanelPrincipal({ onNavigateTab }) {
 
       {/* MODAL RÁPIDO: GASTO OPERATIVO */}
       {modalGasto.open && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 space-y-4">
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-sheet-backdrop">
+          <div className="bg-white dark:bg-gray-900 rounded-t-2xl sm:rounded-2xl shadow-2xl w-full sm:max-w-md max-h-[92dvh] overflow-y-auto overscroll-contain p-5 pb-safe sm:p-6 space-y-4 animate-sheet-up border-t sm:border border-gray-200 dark:border-gray-800">
             <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
               <TrendingDown className="w-5 h-5 text-orange-600" />
               Registrar Gasto Operativo
@@ -1591,8 +1591,8 @@ export default function PanelPrincipal({ onNavigateTab }) {
 
       {/* MODAL RÁPIDO: VENTA RÁPIDA */}
       {modalVenta.open && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 space-y-4">
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-sheet-backdrop">
+          <div className="bg-white dark:bg-gray-900 rounded-t-2xl sm:rounded-2xl shadow-2xl w-full sm:max-w-md max-h-[92dvh] overflow-y-auto overscroll-contain p-5 pb-safe sm:p-6 space-y-4 animate-sheet-up border-t sm:border border-gray-200 dark:border-gray-800">
             <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
               <TrendingUp className="w-5 h-5 text-emerald-600" />
               Añadir Venta Rápida
@@ -1752,8 +1752,8 @@ export default function PanelPrincipal({ onNavigateTab }) {
 
       {/* MODAL RÁPIDO: RETIRO SOCIO */}
       {modalRetiro.open && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 space-y-4">
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-sheet-backdrop">
+          <div className="bg-white dark:bg-gray-900 rounded-t-2xl sm:rounded-2xl shadow-2xl w-full sm:max-w-md max-h-[92dvh] overflow-y-auto overscroll-contain p-5 pb-safe sm:p-6 space-y-4 animate-sheet-up border-t sm:border border-gray-200 dark:border-gray-800">
             <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
               <Users className="w-5 h-5 text-red-600" />
               Registrar Retiro de Socio
@@ -1877,8 +1877,8 @@ export default function PanelPrincipal({ onNavigateTab }) {
 
       {/* MODAL RÁPIDO: APORTE / INYECCIÓN DE CAPITAL DE SOCIO */}
       {modalAporte.open && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 space-y-4">
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-sheet-backdrop">
+          <div className="bg-white dark:bg-gray-900 rounded-t-2xl sm:rounded-2xl shadow-2xl w-full sm:max-w-md max-h-[92dvh] overflow-y-auto overscroll-contain p-5 pb-safe sm:p-6 space-y-4 animate-sheet-up border-t sm:border border-gray-200 dark:border-gray-800">
             <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
               <PlusCircle className="w-5 h-5 text-blue-600" />
               Añadir Capital a Socio
@@ -2005,8 +2005,8 @@ export default function PanelPrincipal({ onNavigateTab }) {
 
       {/* MODAL RÁPIDO: TRANSFERENCIA INTERNA */}
       {modalTransfer.open && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 space-y-4">
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-sheet-backdrop">
+          <div className="bg-white dark:bg-gray-900 rounded-t-2xl sm:rounded-2xl shadow-2xl w-full sm:max-w-md max-h-[92dvh] overflow-y-auto overscroll-contain p-5 pb-safe sm:p-6 space-y-4 animate-sheet-up border-t sm:border border-gray-200 dark:border-gray-800">
             <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
               <ArrowRightLeft className="w-5 h-5 text-blue-600" />
               Transferencia / Cambio de Divisa
@@ -2152,8 +2152,8 @@ export default function PanelPrincipal({ onNavigateTab }) {
 
       {/* MODAL: AÑADIR NUEVA CUENTA BANCARIA / MÉTODO DE PAGO */}
       {modalNuevaCuenta.open && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 space-y-4">
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-sheet-backdrop">
+          <div className="bg-white dark:bg-gray-900 rounded-t-2xl sm:rounded-2xl shadow-2xl w-full sm:max-w-md max-h-[92dvh] overflow-y-auto overscroll-contain p-5 pb-safe sm:p-6 space-y-4 animate-sheet-up border-t sm:border border-gray-200 dark:border-gray-800">
             <div className="flex items-center gap-3 pb-3 border-b border-slate-100">
               <div className="w-10 h-10 rounded-xl bg-emerald-100 flex items-center justify-center text-emerald-600">
                 <Plus className="w-5 h-5" />
@@ -2272,8 +2272,8 @@ export default function PanelPrincipal({ onNavigateTab }) {
 
       {/* MODAL UNIFICADO: GESTIÓN DE CUENTA (ENGRANAJE) */}
       {modalGestionCuenta.open && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 space-y-4">
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-sheet-backdrop">
+          <div className="bg-white dark:bg-gray-900 rounded-t-2xl sm:rounded-2xl shadow-2xl w-full sm:max-w-md max-h-[92dvh] overflow-y-auto overscroll-contain p-5 pb-safe sm:p-6 space-y-4 animate-sheet-up border-t sm:border border-gray-200 dark:border-gray-800">
             
             {/* Cabecera de la Cuenta */}
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">

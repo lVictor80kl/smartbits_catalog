@@ -16,9 +16,9 @@ export default function ExtensionInstallModal({ isOpen, onClose }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
-      <div 
-        className="bg-white dark:bg-slate-900 rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[90vh]"
+    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-sheet-backdrop">
+      <div
+        className="bg-white dark:bg-slate-900 rounded-t-2xl sm:rounded-2xl sm:max-w-lg w-full shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[92dvh] animate-sheet-up"
         onClick={(e) => e.stopPropagation()}
       >
         {/* HEADER */}

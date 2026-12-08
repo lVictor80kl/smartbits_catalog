@@ -1,13 +1,9 @@
+import { parseDecimalInput, parseTasaInput } from './numeros.js';
+
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
 // Parseo tolerante de decimales ("1.234,56" -> 1234.56, "95,50" -> 95.5)
-const parseMonto = (val) => {
-  if (val === null || val === undefined) return 0;
-  if (typeof val === 'number') return isNaN(val) ? 0 : val;
-  const sanitized = String(val).trim().replace(',', '.');
-  const num = parseFloat(sanitized);
-  return isNaN(num) ? 0 : num;
-};
+const parseMonto = (val) => parseDecimalInput(val);
 
 /**
  * Calcula el resumen de venta de una nota de entrega teniendo en cuenta
@@ -30,7 +26,7 @@ export function calcularResumenVenta({
   esPagoBs = () => false,
   aplicaDescuento = false,
 } = {}) {
-  const tasa = Number(tasaNum) || 0;
+  const tasa = parseTasaInput(tasaNum) || 0;
 
   let pagadoBs = 0;
   let pagadoUsd = 0;

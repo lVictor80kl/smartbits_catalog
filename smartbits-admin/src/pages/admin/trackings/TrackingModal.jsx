@@ -15,6 +15,7 @@ import { useCuentasCaja } from '../../../utils/useCuentasCaja';
 import { getGastosExtraItems, getCostoBaseConComision } from '../../../utils/costos';
 import { registrarSpreadBs } from '../../../utils/capitalSocios';
 import TasasChipsSelector from '../../../components/TasasChipsSelector';
+import ResponsiveSheet from '../../../components/ui/ResponsiveSheet';
 
 export default function TrackingModal({ isOpen, onClose, trackingToEdit, initialData, onSaved }) {
   const { todasCuentas, cuentasBS = [], cuentasUSD = [], tasaCambio, loading: loadingCajas } = useCuentasCaja();
@@ -439,34 +440,50 @@ export default function TrackingModal({ isOpen, onClose, trackingToEdit, initial
   const urlVzlaPreview = getTrackingUrlVzla(formData.courier_vzla, formData.tracking_vzla);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/70 backdrop-blur-sm overflow-y-auto">
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-2xl w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200 border border-gray-100 dark:border-gray-800">
-        
-        {/* Header */}
-        <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-gradient-to-r from-slate-900 via-slate-800 to-brand-900 text-white">
-          <div className="flex items-center gap-3">
-            <div className="p-2 bg-brand-500/20 border border-brand-400/30 rounded-xl text-brand-400">
-              <Truck className="w-6 h-6" />
-            </div>
-            <div>
-              <h2 className="text-lg font-bold">
-                {trackingToEdit ? 'Editar Registro de Envío' : 'Registrar Nuevo Paquete / Tracking'}
-              </h2>
-              <p className="text-xs text-slate-300">
-                Control de tramo USA, recepción en Miami, guía Venezuela y consolidación
-              </p>
-            </div>
-          </div>
+    <ResponsiveSheet
+      open={Boolean(isOpen)}
+      onClose={onClose}
+      title={trackingToEdit ? 'Editar Registro de Envío' : 'Registrar Nuevo Paquete / Tracking'}
+      subtitle="Control de tramo USA, recepción en Miami, guía Venezuela y consolidación"
+      icon={Truck}
+      size="2xl"
+      mobileMode="fullscreen"
+      disableBackdropClose={saving}
+      bodyClassName="p-4 sm:p-6"
+      footer={
+        <div className="flex items-center gap-3 sm:justify-between">
           <button
+            type="button"
             onClick={onClose}
-            className="p-1.5 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg transition-colors"
+            disabled={saving}
+            className="flex-1 sm:flex-initial min-h-[44px] sm:min-h-0 px-4 py-2.5 text-xs font-semibold text-gray-800 dark:text-white bg-gray-200/80 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-xl transition-colors cursor-pointer"
           >
-            <X className="w-5 h-5" />
+            Cancelar
+          </button>
+
+          <button
+            type="button"
+            onClick={handleSubmit}
+            disabled={saving}
+            className="flex-1 sm:flex-initial min-h-[44px] sm:min-h-0 flex items-center justify-center gap-2 px-6 py-2.5 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold shadow-md shadow-brand-500/20 transition-all disabled:opacity-50 cursor-pointer"
+          >
+            {saving ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                Guardando...
+              </>
+            ) : (
+              <>
+                <CheckCircle2 className="w-4 h-4" />
+                {trackingToEdit ? 'Actualizar Registro' : 'Guardar Paquete'}
+              </>
+            )}
           </button>
         </div>
-
-        {/* Content Body */}
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-6">
+      }
+    >
+      {/* Content Body */}
+      <form onSubmit={handleSubmit} className="space-y-5 sm:space-y-6">
 
           {/* SECCIÓN 1: TRAMO USA */}
           <div className="bg-slate-50 border border-slate-200 rounded-2xl p-5 space-y-4">
@@ -1035,38 +1052,6 @@ export default function TrackingModal({ isOpen, onClose, trackingToEdit, initial
           </div>
 
         </form>
-
-        {/* Footer Actions */}
-        <div className="px-6 py-4 border-t border-slate-100 bg-slate-50 flex items-center justify-between">
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={saving}
-            className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 hover:bg-slate-200 rounded-xl transition-colors"
-          >
-            Cancelar
-          </button>
-
-          <button
-            onClick={handleSubmit}
-            disabled={saving}
-            className="flex items-center gap-2 px-6 py-2.5 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold shadow-md shadow-brand-500/20 transition-all disabled:opacity-50"
-          >
-            {saving ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                Guardando...
-              </>
-            ) : (
-              <>
-                <CheckCircle2 className="w-4 h-4" />
-                {trackingToEdit ? 'Actualizar Registro' : 'Guardar Paquete'}
-              </>
-            )}
-          </button>
-        </div>
-
-      </div>
-    </div>
+    </ResponsiveSheet>
   );
 }

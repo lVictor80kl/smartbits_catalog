@@ -62,8 +62,8 @@ export default function OfertaModal({ open, item, collectionName = 'componentes'
     : 0;
 
   return (
-    <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-2xl max-w-md w-full p-6 animate-in zoom-in-95 duration-200 border border-gray-100 dark:border-gray-800 space-y-4">
+    <div className="fixed inset-0 z-[110] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-xs animate-sheet-backdrop">
+      <div className="bg-white dark:bg-gray-900 rounded-t-2xl sm:rounded-2xl shadow-2xl sm:max-w-md w-full max-h-[92dvh] overflow-y-auto overscroll-contain p-5 pb-safe sm:p-6 animate-sheet-up border-t sm:border border-gray-100 dark:border-gray-800 space-y-4">
         
         {/* Header */}
         <div className="flex items-center justify-between border-b border-gray-100 dark:border-gray-800 pb-3">

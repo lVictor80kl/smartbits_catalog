@@ -4,6 +4,7 @@ import {
   getGastosExtraItems,
   tieneEnvioPagado,
 } from './costos.js';
+import { parseDecimalInput, parseTasaInput } from './numeros.js';
 
 const MS_DIA = 1000 * 60 * 60 * 24;
 const MESES_CORTOS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
@@ -17,7 +18,7 @@ export const UMBRALES_DEFAULT = {
 export const toNum = (val) => {
   if (val === null || val === undefined || val === '') return 0;
   if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
-  const n = Number(String(val).trim().replace(',', '.'));
+  const n = parseDecimalInput(val);
   return Number.isFinite(n) ? n : 0;
 };
 
@@ -300,7 +301,7 @@ function construirRegistrosVenta({ laptops = [], componentes = [], ventas = [], 
       metodosPago: Array.isArray(vDoc?.metodos_pago) && vDoc.metodos_pago.length > 0
         ? vDoc.metodos_pago
         : (Array.isArray(l.metodos_pago) ? l.metodos_pago : []),
-      tasaVenta: Number(vDoc?.tasa_venta ?? l.tasa_venta ?? 0),
+      tasaVenta: parseTasaInput(vDoc?.tasa_venta ?? l.tasa_venta ?? 0),
       cliente: vDoc?.cliente || l.cliente_venta || null,
       tieneEnvio: tieneEnvioPagado(l),
       rawItem: l,
@@ -354,7 +355,7 @@ function construirRegistrosVenta({ laptops = [], componentes = [], ventas = [], 
       aplicaDescuento: Boolean(vDoc?.aplica_descuento ?? descuentoUsd > 0),
       saldoPendienteUsd: round2(saldoPendiente),
       metodosPago: Array.isArray(vDoc?.metodos_pago) ? vDoc.metodos_pago : [],
-      tasaVenta: Number(vDoc?.tasa_venta ?? 0),
+      tasaVenta: parseTasaInput(vDoc?.tasa_venta ?? 0),
       cliente: vDoc?.cliente || null,
       tieneEnvio: tieneEnvioPagado(c),
       rawItem: c,
@@ -411,7 +412,7 @@ function construirRegistrosVenta({ laptops = [], componentes = [], ventas = [], 
       aplicaDescuento: Boolean(v.aplica_descuento ?? descuentoUsd > 0),
       saldoPendienteUsd: round2(Number(v.saldo_pendiente_usd) || 0),
       metodosPago: Array.isArray(v.metodos_pago) ? v.metodos_pago : [],
-      tasaVenta: Number(v.tasa_venta ?? 0),
+      tasaVenta: parseTasaInput(v.tasa_venta ?? 0),
       cliente: v.cliente || null,
       tieneEnvio: true,
       rawItem: v,

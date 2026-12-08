@@ -121,7 +121,7 @@ export default function Login() {
 
             {/* Mensaje de Error */}
             {error && (
-                <div className="bg-red-50 dark:bg-red-950/50 border-l-4 border-red-500 p-4 rounded-md animate-in fade-in slide-in-from-top-2">
+                <div className="bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800/60 p-3.5 rounded-xl animate-in fade-in slide-in-from-top-2">
                     <p className="text-sm text-red-700 dark:text-red-300 font-medium">
                         {error}
                     </p>
