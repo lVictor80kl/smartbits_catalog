@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { ArrowLeft, Download, Loader2, Plus, X, Check, Clock, Ban, TrendingUp } from 'lucide-react';
+import { ArrowLeft, Download, Loader2, Plus, X, Check, TrendingUp } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import { doc, getDoc, updateDoc, serverTimestamp, collection, addDoc, increment } from 'firebase/firestore';
 import { db } from '../../firebase';
@@ -19,8 +19,8 @@ export default function DeliveryNote() {
   const [mobileTab, setMobileTab] = useState('edit'); // 'edit' | 'preview'
   const noteRef = useRef(null);
 
-  const [showStatusModal, setShowStatusModal] = useState(false);
-  const [updatingStatus, setUpdatingStatus] = useState(false);
+  const [savingNote, setSavingNote] = useState(false);
+  const [notaGuardada, setNotaGuardada] = useState(false);
 
   // Auto-generate 5-digit note number
   const [noteNumber, setNoteNumber] = useState(() => {
@@ -130,204 +130,149 @@ export default function DeliveryNote() {
     'Transferencia': 'venezuela',
   };
 
-  const handleUpdateAvailability = async (newStatus) => {
-    if (newStatus === 'keep') {
-      setShowStatusModal(false);
-      return;
-    }
-
-    setUpdatingStatus(true);
+  const registrarVentaAutomatica = async (metodosPago, totalPagadoUSD, tasaNum) => {
+    setSavingNote(true);
     try {
       const laptopRef = doc(db, 'laptops', id);
-      const updateData = { disponibilidad: newStatus };
+      const costoTotal = getCostoTotal(laptop);
+      const ganancia = totalPagadoUSD - costoTotal;
+      const porcentaje_ganancia = costoTotal > 0 ? (ganancia / costoTotal) * 100 : 0;
+      let dias_en_inventario = 0;
+      if (laptop.fecha_compra) {
+        const fechaCompra = laptop.fecha_compra?.toDate ? laptop.fecha_compra.toDate() : new Date(laptop.fecha_compra);
+        const msDiferencia = new Date().getTime() - fechaCompra.getTime();
+        dias_en_inventario = Math.floor(msDiferencia / (1000 * 60 * 60 * 24));
+      }
 
-      if (newStatus === 'No disponible') {
-        const tasaNum = parseTasaInput(tasa);
-        if (metodosSinMonto.length > 0) {
-          alert(`Atención: Escribe el monto del método de pago: ${metodosSinMonto.join(', ')}. Cada método de pago seleccionado debe tener su monto.`);
-          setUpdatingStatus(false);
-          return;
-        }
-        const hasBsPayment = pagos.some(p => isPagoBs(p));
-        if (hasBsPayment && tasaNum <= 0) {
-          alert('Atención: Tienes pagos registrados en Bolívares (Bs). Debes ingresar una tasa de cambio válida (ej: 95.50) para poder registrar la venta.');
-          setUpdatingStatus(false);
-          return;
-        }
-
-        let totalPagadoUSD = 0;
-
-        const metodosPago = pagos
-          .filter(p => parseDecimalInput(p.monto) > 0)
-          .map(p => {
-            const monto = parseDecimalInput(p.monto);
-            const esBs = isPagoBs(p);
-            let montoUSD;
-            if (esBs) {
-              montoUSD = tasaNum > 0 ? monto / tasaNum : 0;
-            } else {
-              montoUSD = monto;
-            }
-            totalPagadoUSD += montoUSD;
-            return {
-              metodo: p.metodo,
-              cuentaKey: p.cuentaKey || '',
-              monto,
-              montoUSD,
-              moneda: esBs ? 'BS' : 'USD'
-            };
-          });
-
-        if (metodosPago.length === 0) {
-          alert('Debes registrar al menos un método de pago con monto mayor a 0 y cuenta destino.');
-          setUpdatingStatus(false);
-          return;
-        }
-        const pagoSinCuenta = metodosPago.find(p => !p.cuentaKey || !todasCuentas.some(c => c.key === p.cuentaKey));
-        if (pagoSinCuenta) {
-          alert(`Selecciona una cuenta destino válida para el método "${pagoSinCuenta.metodo}". Ninguna venta puede guardarse sin cuenta.`);
-          setUpdatingStatus(false);
-          return;
-        }
-
-        const costoTotal = getCostoTotal(laptop);
-        const ganancia = totalPagadoUSD - costoTotal;
-        const porcentaje_ganancia = costoTotal > 0 ? (ganancia / costoTotal) * 100 : 0;
-        let dias_en_inventario = 0;
-        if (laptop.fecha_compra) {
-          const fechaCompra = laptop.fecha_compra?.toDate ? laptop.fecha_compra.toDate() : new Date(laptop.fecha_compra);
-          const msDiferencia = new Date().getTime() - fechaCompra.getTime();
-          dias_en_inventario = Math.floor(msDiferencia / (1000 * 60 * 60 * 24));
-        }
-
-        updateData.fecha_venta = serverTimestamp();
-        updateData.precio_final_venta = totalPagadoUSD;
-        updateData.ganancia = ganancia;
-        updateData.porcentaje_ganancia = porcentaje_ganancia;
-        updateData.dias_en_inventario = dias_en_inventario;
-        updateData.metodos_pago = metodosPago;
-        updateData.tasa_venta = tasaNum;
+      const updateData = {
+        disponibilidad: 'No disponible',
+        fecha_venta: serverTimestamp(),
+        precio_final_venta: totalPagadoUSD,
+        ganancia,
+        porcentaje_ganancia,
+        dias_en_inventario,
+        metodos_pago: metodosPago,
+        tasa_venta: tasaNum,
         // Datos del resumen de venta (bruto, pagado, descuento y saldo pendiente)
-        updateData.precio_total_usd = precioDisplay;
-        updateData.monto_pagado_usd = totalPagadoUSD;
-        updateData.aplica_descuento = Boolean(resumen.descuentoActivo);
-        updateData.descuento_pct = resumen.descuentoPct;
-        updateData.descuento_usd = resumen.descuentoUsd;
-        updateData.saldo_pendiente_usd = resumen.saldoPendienteUsd;
-        updateData.cliente_venta = {
+        precio_total_usd: precioDisplay,
+        monto_pagado_usd: totalPagadoUSD,
+        aplica_descuento: Boolean(resumen.descuentoActivo),
+        descuento_pct: resumen.descuentoPct,
+        descuento_usd: resumen.descuentoUsd,
+        saldo_pendiente_usd: resumen.saldoPendienteUsd,
+        cliente_venta: {
           nombre: cliente.nombre,
           cedula: cliente.cedula ? `${cliente.tipoDoc}${cliente.cedula}` : '',
           telefono: cliente.telefono ? `${cliente.prefijoTlf}${cliente.telefono}` : '',
           direccion: cliente.direccion,
-        };
+        },
+      };
 
-        // 1. Actualizar documento de la laptop
-        await updateDoc(laptopRef, updateData);
+      // 1. Actualizar documento de la laptop (marcar como No disponible)
+      await updateDoc(laptopRef, updateData);
 
-        // 2. Sumar dinero a las cuentas correctas de caja (Bs a cuentas Bs, USD a cuentas USD)
-        const cajaRef = doc(db, 'caja', 'saldos');
-        const cajaSnap = await getDoc(cajaRef);
-        if (cajaSnap.exists()) {
-          const cajaUpdates = { updated_at: new Date() };
-          for (const pago of metodosPago) {
-            const cuenta = pago.cuentaKey;
-            if (cuenta) {
-              const cuentaObj = todasCuentas.find(c => c.key === cuenta);
-              const esBs = cuentaObj ? cuentaObj.moneda === 'BS' : pago.moneda === 'BS';
-              const montoToAdd = esBs ? pago.monto : pago.montoUSD;
-              if (montoToAdd > 0) {
-                cajaUpdates[cuenta] = increment(montoToAdd);
-              }
-            }
-          }
-          await updateDoc(cajaRef, cajaUpdates);
-
-          // Registrar diferencial inmediato si hubo pagos en Bs con tasa distinta a la global
-          for (const pago of metodosPago) {
-            if (pago.moneda === 'BS' && pago.monto > 0 && tasaNum > 0 && tasaCambio > 0) {
-              await registrarSpreadBs({
-                montoBs: pago.monto,
-                tasaUsada: tasaNum,
-                tasaGlobal: tasaCambio,
-                direccion: 'entrada',
-                concepto: `Spread venta laptop ${laptop.marca || ''} ${laptop.modelo || ''}`.trim(),
-                origen: 'delivery_note_laptop',
-                referenciaId: id,
-              });
+      // 2. Sumar dinero a las cuentas correctas de caja (Bs a cuentas Bs, USD a cuentas USD)
+      const cajaRef = doc(db, 'caja', 'saldos');
+      const cajaSnap = await getDoc(cajaRef);
+      if (cajaSnap.exists()) {
+        const cajaUpdates = { updated_at: new Date() };
+        for (const pago of metodosPago) {
+          const cuenta = pago.cuentaKey;
+          if (cuenta) {
+            const cuentaObj = todasCuentas.find(c => c.key === cuenta);
+            const esBs = cuentaObj ? cuentaObj.moneda === 'BS' : pago.moneda === 'BS';
+            const montoToAdd = esBs ? pago.monto : pago.montoUSD;
+            if (montoToAdd > 0) {
+              cajaUpdates[cuenta] = increment(montoToAdd);
             }
           }
         }
+        await updateDoc(cajaRef, cajaUpdates);
 
-        // 3. Registrar en historico de ingresos con monto original y moneda
-        const cuentasUsadas = metodosPago.map(p => p.cuentaKey || 'efectivo');
-        const metodoPagoKey = cuentasUsadas.length > 0 ? Array.from(new Set(cuentasUsadas)).join(', ') : 'efectivo';
-        const todosSonBs = metodosPago.length > 0 && metodosPago.every(p => p.moneda === 'BS');
-        const algunBs = metodosPago.some(p => p.moneda === 'BS');
-
-        let montoOriginal = totalPagadoUSD;
-        let monedaOriginal = 'USD';
-        if (todosSonBs) {
-          montoOriginal = metodosPago.reduce((acc, p) => acc + p.monto, 0);
-          monedaOriginal = 'BS';
-        } else if (algunBs && metodosPago.length === 1) {
-          montoOriginal = metodosPago[0].monto;
-          monedaOriginal = 'BS';
+        // Registrar diferencial inmediato si hubo pagos en Bs con tasa distinta a la global
+        for (const pago of metodosPago) {
+          if (pago.moneda === 'BS' && pago.monto > 0 && tasaNum > 0 && tasaCambio > 0) {
+            await registrarSpreadBs({
+              montoBs: pago.monto,
+              tasaUsada: tasaNum,
+              tasaGlobal: tasaCambio,
+              direccion: 'entrada',
+              concepto: `Spread venta laptop ${laptop.marca || ''} ${laptop.modelo || ''}`.trim(),
+              origen: 'delivery_note_laptop',
+              referenciaId: id,
+            });
+          }
         }
-
-        await addDoc(collection(db, 'historico_ingresos'), {
-          fecha: serverTimestamp(),
-          concepto: `Venta de ${laptop.marca || 'Laptop'} ${laptop.modelo || ''}`,
-          monto: totalPagadoUSD,
-          monto_original: montoOriginal,
-          moneda_original: monedaOriginal,
-          tasa_cambio: tasaNum > 0 ? tasaNum : null,
-          ganancia: ganancia,
-          precio_total_usd: precioDisplay,
-          monto_pagado_usd: totalPagadoUSD,
-          descuento_usd: resumen.descuentoUsd,
-          descuento_pct: resumen.descuentoPct,
-          saldo_pendiente_usd: resumen.saldoPendienteUsd,
-          laptopId: id,
-          tipo: 'venta_laptop',
-          metodo_pago: metodoPagoKey,
-        });
-
-        // 4. Registrar venta completa en coleccion ventas
-        await addDoc(collection(db, 'ventas'), {
-          fecha: serverTimestamp(),
-          laptopId: id,
-          modelo: laptop.modelo || '',
-          marca: laptop.marca || '',
-          cliente: updateData.cliente_venta,
-          metodos_pago: metodosPago,
-          precio_venta_usd: totalPagadoUSD,
-          precio_total_usd: precioDisplay,
-          monto_pagado_usd: totalPagadoUSD,
-          aplica_descuento: Boolean(resumen.descuentoActivo),
-          descuento_pct: resumen.descuentoPct,
-          descuento_usd: resumen.descuentoUsd,
-          saldo_pendiente_usd: resumen.saldoPendienteUsd,
-          costo_total: laptop.costo_total || 0,
-          ganancia: ganancia,
-          tasa_venta: tasaNum,
-          noteNumber: noteNumber,
-          descripcion: descripcion,
-          observaciones: observaciones,
-          unidades: unidades,
-          garantia: garantia
-        });
-      } else {
-        // Para "Coming soon" o cualquier otro status, solo actualizar disponibilidad
-        await updateDoc(laptopRef, updateData);
       }
 
+      // 3. Registrar en historico de ingresos con monto original y moneda
+      const cuentasUsadas = metodosPago.map(p => p.cuentaKey || 'efectivo');
+      const metodoPagoKey = cuentasUsadas.length > 0 ? Array.from(new Set(cuentasUsadas)).join(', ') : 'efectivo';
+      const todosSonBs = metodosPago.length > 0 && metodosPago.every(p => p.moneda === 'BS');
+      const algunBs = metodosPago.some(p => p.moneda === 'BS');
+
+      let montoOriginal = totalPagadoUSD;
+      let monedaOriginal = 'USD';
+      if (todosSonBs) {
+        montoOriginal = metodosPago.reduce((acc, p) => acc + p.monto, 0);
+        monedaOriginal = 'BS';
+      } else if (algunBs && metodosPago.length === 1) {
+        montoOriginal = metodosPago[0].monto;
+        monedaOriginal = 'BS';
+      }
+
+      await addDoc(collection(db, 'historico_ingresos'), {
+        fecha: serverTimestamp(),
+        concepto: `Venta de ${laptop.marca || 'Laptop'} ${laptop.modelo || ''}`,
+        monto: totalPagadoUSD,
+        monto_original: montoOriginal,
+        moneda_original: monedaOriginal,
+        tasa_cambio: tasaNum > 0 ? tasaNum : null,
+        ganancia: ganancia,
+        precio_total_usd: precioDisplay,
+        monto_pagado_usd: totalPagadoUSD,
+        descuento_usd: resumen.descuentoUsd,
+        descuento_pct: resumen.descuentoPct,
+        saldo_pendiente_usd: resumen.saldoPendienteUsd,
+        laptopId: id,
+        tipo: 'venta_laptop',
+        metodo_pago: metodoPagoKey,
+      });
+
+      // 4. Registrar venta completa en coleccion ventas
+      await addDoc(collection(db, 'ventas'), {
+        fecha: serverTimestamp(),
+        laptopId: id,
+        modelo: laptop.modelo || '',
+        marca: laptop.marca || '',
+        cliente: updateData.cliente_venta,
+        metodos_pago: metodosPago,
+        precio_venta_usd: totalPagadoUSD,
+        precio_total_usd: precioDisplay,
+        monto_pagado_usd: totalPagadoUSD,
+        aplica_descuento: Boolean(resumen.descuentoActivo),
+        descuento_pct: resumen.descuentoPct,
+        descuento_usd: resumen.descuentoUsd,
+        saldo_pendiente_usd: resumen.saldoPendienteUsd,
+        costo_total: laptop.costo_total || 0,
+        ganancia: ganancia,
+        tasa_venta: tasaNum,
+        noteNumber: noteNumber,
+        descripcion: descripcion,
+        observaciones: observaciones,
+        unidades: unidades,
+        garantia: garantia
+      });
+
       setLaptop(prev => ({ ...prev, ...updateData }));
-      setShowStatusModal(false);
+      setNotaGuardada(true);
+      return true;
     } catch (err) {
-      console.error('Error al actualizar disponibilidad:', err);
-      alert('Hubo un error al actualizar la disponibilidad: ' + err.message);
+      console.error('Error al guardar la nota de entrega:', err);
+      alert('Hubo un error al guardar la nota de entrega: ' + err.message);
+      return false;
     } finally {
-      setUpdatingStatus(false);
+      setSavingNote(false);
     }
   };
 
@@ -441,7 +386,9 @@ export default function DeliveryNote() {
   const totalPrincipal = resumen.principalBs ? fmtBs(resumen.totalBs) : fmtUsd(resumen.totalUsd);
   const totalPrincipalEq = resumen.principalBs ? `≈ ${fmtUsd(resumen.totalUsd)}` : null;
 
-  const handleDownloadPDF = () => {
+  const handleDownloadPDF = async () => {
+    if (savingNote) return;
+
     if (metodosSinMonto.length > 0) {
       alert(`Atención: Escribe el monto del método de pago: ${metodosSinMonto.join(', ')}. Cada método de pago seleccionado debe tener su monto.`);
       return;
@@ -452,19 +399,59 @@ export default function DeliveryNote() {
       return;
     }
 
+    let totalPagadoUSD = 0;
+    const metodosPago = pagos
+      .filter(p => parseDecimalInput(p.monto) > 0)
+      .map(p => {
+        const monto = parseDecimalInput(p.monto);
+        const esBs = isPagoBs(p);
+        const montoUSD = esBs ? (tasaNum > 0 ? monto / tasaNum : 0) : monto;
+        totalPagadoUSD += montoUSD;
+        return {
+          metodo: p.metodo,
+          cuentaKey: p.cuentaKey || '',
+          monto,
+          montoUSD,
+          moneda: esBs ? 'BS' : 'USD'
+        };
+      });
+
+    if (!notaGuardada) {
+      if (metodosPago.length === 0) {
+        alert('Debes registrar al menos un método de pago con monto mayor a 0 y cuenta destino.');
+        return;
+      }
+      const pagoSinCuenta = metodosPago.find(p => !p.cuentaKey || !todasCuentas.some(c => c.key === p.cuentaKey));
+      if (pagoSinCuenta) {
+        alert(`Selecciona una cuenta destino válida para el método "${pagoSinCuenta.metodo}". Ninguna venta puede guardarse sin cuenta.`);
+        return;
+      }
+    }
+
     const element = noteRef.current;
     if (!element) return;
+    const noteHTML = element.innerHTML;
 
     const clientName = cliente.nombre.trim().replace(/\s+/g, '_') || 'Cliente';
     const fileName = `${clientName}_NDE_${formatDateFile(new Date())}`;
 
-    // Abrir una ventana nueva con solo el contenido de la nota
+    // Abrir la ventana de impresión de forma síncrona para evitar bloqueos del navegador
     const printWindow = window.open('', '_blank');
     if (!printWindow) {
       alert('Por favor permite las ventanas emergentes para descargar el PDF.');
       return;
     }
 
+    // Guardar automáticamente la venta en el portal y marcar el equipo como No disponible
+    if (!notaGuardada) {
+      const guardado = await registrarVentaAutomatica(metodosPago, totalPagadoUSD, tasaNum);
+      if (!guardado) {
+        printWindow.close();
+        return;
+      }
+    }
+
+    printWindow.document.open();
     printWindow.document.write(`
       <!DOCTYPE html>
       <html>
@@ -483,20 +470,27 @@ export default function DeliveryNote() {
         </style>
       </head>
       <body>
-        ${element.innerHTML}
+        ${noteHTML}
       </body>
       </html>
     `);
-    printWindow.document.close();
 
-    // Esperar a que los recursos carguen (como el logo)
-    printWindow.onload = () => {
+    let printed = false;
+    const triggerPrint = () => {
+      if (printed) return;
+      printed = true;
       setTimeout(() => {
         printWindow.print();
         printWindow.close();
-        setShowStatusModal(true);
       }, 300);
     };
+
+    // Esperar a que los recursos carguen (como el logo)
+    printWindow.onload = triggerPrint;
+    printWindow.document.close();
+    if (printWindow.document.readyState === 'complete') {
+      triggerPrint();
+    }
   };
 
   if (loading) {
@@ -535,11 +529,27 @@ export default function DeliveryNote() {
         </div>
         <button
           onClick={handleDownloadPDF}
-          className="hidden md:flex bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-lg font-medium transition-colors items-center gap-2 shadow-md shadow-blue-500/20 shrink-0 cursor-pointer"
+          disabled={savingNote}
+          className="hidden md:flex bg-blue-600 hover:bg-blue-700 disabled:opacity-60 disabled:cursor-not-allowed text-white px-5 py-2.5 rounded-lg font-medium transition-colors items-center gap-2 shadow-md shadow-blue-500/20 shrink-0 cursor-pointer"
         >
-          <Download className="w-5 h-5" /> Generar e Imprimir PDF
+          {savingNote ? (
+            <>
+              <Loader2 className="w-5 h-5 animate-spin" /> Guardando y generando...
+            </>
+          ) : (
+            <>
+              <Download className="w-5 h-5" /> {notaGuardada ? 'Reimprimir PDF' : 'Generar e Imprimir PDF'}
+            </>
+          )}
         </button>
       </div>
+
+      {notaGuardada && (
+        <div className="mb-4 flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">
+          <Check className="w-4 h-4 shrink-0 text-emerald-600" />
+          <span>Nota de entrega guardada automáticamente en el portal y equipo marcado como <strong>No disponible</strong>.</span>
+        </div>
+      )}
 
       {/* Pestañas Móvil: Editar datos / Vista previa PDF */}
       <div className="md:hidden grid grid-cols-2 gap-1 p-1 mb-4 bg-gray-200/70 dark:bg-gray-800 rounded-xl">
@@ -1108,125 +1118,20 @@ export default function DeliveryNote() {
         <button
           type="button"
           onClick={handleDownloadPDF}
-          className="w-full min-h-[44px] bg-blue-600 hover:bg-blue-700 text-white px-4 py-2.5 rounded-xl font-bold text-sm transition-colors flex items-center justify-center gap-2 shadow-md shadow-blue-500/20 cursor-pointer"
+          disabled={savingNote}
+          className="w-full min-h-[44px] bg-blue-600 hover:bg-blue-700 disabled:opacity-60 disabled:cursor-not-allowed text-white px-4 py-2.5 rounded-xl font-bold text-sm transition-colors flex items-center justify-center gap-2 shadow-md shadow-blue-500/20 cursor-pointer"
         >
-          <Download className="w-4 h-4" /> Generar e Imprimir PDF
+          {savingNote ? (
+            <>
+              <Loader2 className="w-4 h-4 animate-spin" /> Guardando y generando...
+            </>
+          ) : (
+            <>
+              <Download className="w-4 h-4" /> {notaGuardada ? 'Reimprimir PDF' : 'Generar e Imprimir PDF'}
+            </>
+          )}
         </button>
       </div>
-
-      {/* Modern Availability Update Modal */}
-      {showStatusModal && (
-        <div className="fixed inset-0 z-[100] overflow-y-auto" aria-labelledby="modal-title" role="dialog" aria-modal="true">
-          {/* Backdrop with beautiful blur */}
-          <div
-            className="fixed inset-0 bg-slate-900/60 backdrop-blur-md transition-opacity duration-300"
-            onClick={() => !updatingStatus && setShowStatusModal(false)}
-          />
-
-          <div className="flex min-h-screen items-center justify-center p-4 text-center sm:p-0 pointer-events-none">
-            {/* Modal Panel */}
-            <div className="relative transform overflow-hidden rounded-3xl bg-white text-left shadow-2xl transition-all sm:my-8 sm:w-full sm:max-w-md pointer-events-auto border border-slate-100 animate-in fade-in-0 zoom-in-95 duration-300 ease-out">
-
-              {/* Top accent line */}
-              <div className="h-1.5 w-full bg-gradient-to-r from-blue-500 via-sky-400 to-emerald-400" />
-
-              <div className="p-6">
-                {/* Header */}
-                <div className="flex items-center justify-between mb-4">
-                  <h3 className="text-xl font-bold text-slate-900" id="modal-title">
-                    Actualizar disponibilidad
-                  </h3>
-                  {!updatingStatus && (
-                    <button
-                      onClick={() => setShowStatusModal(false)}
-                      className="p-1.5 hover:bg-slate-100 rounded-full text-slate-400 hover:text-slate-600 transition-colors"
-                    >
-                      <X className="w-5 h-5" />
-                    </button>
-                  )}
-                </div>
-
-                <p className="text-sm text-slate-500 mb-5 leading-relaxed">
-                  Se generó correctamente el PDF para la nota de entrega de <strong className="text-slate-800">{laptop.modelo}</strong>. ¿Deseas actualizar el estado de disponibilidad del equipo en el catálogo?
-                </p>
-
-                {/* Current Status Badge */}
-                <div className="flex items-center gap-2 mb-6 px-4 py-3 bg-slate-50 rounded-2xl border border-slate-100">
-                  <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Estado actual:</span>
-                  <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wide ${laptop.disponibilidad === 'Disponible'
-                    ? 'bg-green-100 text-green-700'
-                    : laptop.disponibilidad === 'Coming soon'
-                      ? 'bg-blue-100 text-blue-700'
-                      : 'bg-red-100 text-red-700'
-                    }`}>
-                    {laptop.disponibilidad || 'No disponible'}
-                  </span>
-                </div>
-
-                {/* Action Cards */}
-                <div className="space-y-3">
-                  {/* Option 1: No disponible */}
-                  <button
-                    disabled={updatingStatus}
-                    onClick={() => handleUpdateAvailability('No disponible')}
-                    className="w-full text-left group flex items-start gap-4 p-4 rounded-2xl border-2 border-slate-100 hover:border-red-500/30 hover:bg-red-50/20 active:scale-[0.99] disabled:opacity-50 disabled:pointer-events-none transition-all cursor-pointer"
-                  >
-                    <div className="w-10 h-10 rounded-xl bg-red-50 text-red-600 flex items-center justify-center flex-shrink-0 transition-colors group-hover:bg-red-100">
-                      {updatingStatus ? <Loader2 className="w-5 h-5 animate-spin" /> : <Ban className="w-5 h-5" />}
-                    </div>
-                    <div className="flex-1">
-                      <div className="font-semibold text-slate-900 group-hover:text-red-700 transition-colors text-sm">
-                        Marcar como "No disponible"
-                      </div>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        Útil si acabas de vender este equipo y no hay más stock.
-                      </p>
-                    </div>
-                  </button>
-
-                  {/* Option 2: Coming soon */}
-                  <button
-                    disabled={updatingStatus}
-                    onClick={() => handleUpdateAvailability('Coming soon')}
-                    className="w-full text-left group flex items-start gap-4 p-4 rounded-2xl border-2 border-slate-100 hover:border-blue-500/30 hover:bg-blue-50/20 active:scale-[0.99] disabled:opacity-50 disabled:pointer-events-none transition-all cursor-pointer"
-                  >
-                    <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center flex-shrink-0 transition-colors group-hover:bg-blue-100">
-                      {updatingStatus ? <Loader2 className="w-5 h-5 animate-spin" /> : <Clock className="w-5 h-5" />}
-                    </div>
-                    <div className="flex-1">
-                      <div className="font-semibold text-slate-900 group-hover:text-blue-700 transition-colors text-sm">
-                        Marcar como "Coming soon"
-                      </div>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        Si esperas recibir más unidades de este modelo pronto.
-                      </p>
-                    </div>
-                  </button>
-
-                  {/* Option 3: Keep Current / Seguir sin cambiar */}
-                  <button
-                    disabled={updatingStatus}
-                    onClick={() => handleUpdateAvailability('keep')}
-                    className="w-full text-left group flex items-start gap-4 p-4 rounded-2xl border-2 border-slate-100 hover:border-slate-300 hover:bg-slate-50 active:scale-[0.99] disabled:opacity-50 disabled:pointer-events-none transition-all cursor-pointer"
-                  >
-                    <div className="w-10 h-10 rounded-xl bg-slate-50 text-slate-600 flex items-center justify-center flex-shrink-0 transition-colors group-hover:bg-slate-100">
-                      <Check className="w-5 h-5" />
-                    </div>
-                    <div className="flex-1">
-                      <div className="font-semibold text-slate-900 group-hover:text-slate-700 transition-colors text-sm">
-                        Seguir sin cambiar
-                      </div>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        Mantener el estado actual del equipo sin realizar cambios.
-                      </p>
-                    </div>
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Modal para actualizar y cambiar tasas */}
       <TasasCambioModal
