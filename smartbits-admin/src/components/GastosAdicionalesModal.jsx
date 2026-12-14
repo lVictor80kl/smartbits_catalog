@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   writeBatch, doc, collection, increment, serverTimestamp,
 } from 'firebase/firestore';
@@ -34,13 +34,20 @@ export default function GastosAdicionalesModal({
   onClose,
   onSuccess
 }) {
-  const initialItems = items && Array.isArray(items) && items.length > 0
+  const propItem = item || laptop;
+  const isBulk = Boolean(items && Array.isArray(items));
+  const initialItems = isBulk
     ? items
-    : (item || laptop ? [item || laptop] : []);
+    : (propItem ? [propItem] : []);
 
   const [itemsList, setItemsList] = useState(initialItems);
-  const isBulk = Boolean(items && Array.isArray(items));
   const currentItem = !isBulk ? itemsList[0] : null;
+
+  useEffect(() => {
+    if (!isBulk && propItem) {
+      setItemsList([propItem]);
+    }
+  }, [isBulk, propItem]);
 
   const { todasCuentas, cuentasBS = [], cuentasUSD = [], tasaCambio, loading: loadingCuentas } = useCuentasCaja();
 
@@ -51,6 +58,26 @@ export default function GastosAdicionalesModal({
   const [monedaSinCaja, setMonedaSinCaja] = useState('USD'); // 'USD' | 'BS'
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
+  const [feedbackMsg, setFeedbackMsg] = useState(null);
+  const [lastAddedId, setLastAddedId] = useState(null);
+  const feedbackTimerRef = useRef(null);
+  const scrollBodyRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
+    };
+  }, []);
+
+  const mostrarFeedback = (texto, addedId = null) => {
+    if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
+    setFeedbackMsg(texto);
+    setLastAddedId(addedId);
+    feedbackTimerRef.current = setTimeout(() => {
+      setFeedbackMsg(null);
+      setLastAddedId(null);
+    }, 5000);
+  };
 
   if (!isBulk && !currentItem) return null;
   if (isBulk && itemsList.length === 0) return null;
@@ -114,6 +141,7 @@ export default function GastosAdicionalesModal({
   const recalcYActualizarBatch = (batch, nuevosGastos) => {
     const totalExtraNuevo = nuevosGastos.reduce((acc, g) => acc + (Number(g.monto_usd) || 0), 0);
     const nuevoCostoTotal = Math.round((costoBaseConComision + totalExtraNuevo) * 100) / 100;
+    const nuevaGanancia = Math.round((precioVenta - nuevoCostoTotal) * 100) / 100;
     const itemCol = currentItem?._collectionName || collectionName;
     batch.update(doc(db, itemCol, currentItem.id), {
       gastos_extra: nuevosGastos,
@@ -122,9 +150,10 @@ export default function GastosAdicionalesModal({
       gastos_adicionales: 0,
       envio_usd: 0,
       costo_total: nuevoCostoTotal,
-      ganancia_estimada: Math.round((precioVenta - nuevoCostoTotal) * 100) / 100,
+      ganancia_estimada: nuevaGanancia,
       actualizadoEn: serverTimestamp(),
     });
+    return { totalExtraNuevo, nuevoCostoTotal, nuevaGanancia };
   };
 
   // Guardar un gasto individual
@@ -217,12 +246,28 @@ export default function GastosAdicionalesModal({
         ya_registrado_en_caja: yaRegistradoEnCaja,
         fecha: new Date().toISOString(),
       };
-      recalcYActualizarBatch(batch, [...gastosExtra, nuevoGasto]);
+      const nuevosGastos = [...gastosExtra, nuevoGasto];
+      const { totalExtraNuevo, nuevoCostoTotal, nuevaGanancia } = recalcYActualizarBatch(batch, nuevosGastos);
 
       await batch.commit();
+      setItemsList(prev => prev.map((it, idx) => idx === 0 ? {
+        ...it,
+        gastos_extra: nuevosGastos,
+        gastos_extra_total_usd: totalExtraNuevo,
+        costos_adicionales: 0,
+        gastos_adicionales: 0,
+        envio_usd: 0,
+        costo_total: nuevoCostoTotal,
+        ganancia_estimada: nuevaGanancia,
+      } : it));
       setForm({ descripcion: '', monto: '', cuenta_key: form.cuenta_key, tasa: '' });
       setYaRegistradoEnCaja(false);
       setMonedaSinCaja('USD');
+      mostrarFeedback(
+        `${tipoLabel} "${nuevoGasto.descripcion}" (${fmtOriginal(nuevoGasto)}) guardado correctamente.`,
+        gastoId
+      );
+      scrollBodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
       if (onSuccess) onSuccess();
     } catch (err) {
       console.error(err);
@@ -403,9 +448,21 @@ export default function GastosAdicionalesModal({
         batch.delete(doc(db, 'compras_inventario', gasto.movimiento_id));
       }
 
-      recalcYActualizarBatch(batch, gastosExtra.filter(g => g.id !== gasto.id));
+      const nuevosGastos = gastosExtra.filter(g => g.id !== gasto.id);
+      const { totalExtraNuevo, nuevoCostoTotal, nuevaGanancia } = recalcYActualizarBatch(batch, nuevosGastos);
 
       await batch.commit();
+      setItemsList(prev => prev.map((it, idx) => idx === 0 ? {
+        ...it,
+        gastos_extra: nuevosGastos,
+        gastos_extra_total_usd: totalExtraNuevo,
+        costos_adicionales: 0,
+        gastos_adicionales: 0,
+        envio_usd: 0,
+        costo_total: nuevoCostoTotal,
+        ganancia_estimada: nuevaGanancia,
+      } : it));
+      mostrarFeedback(`Gasto "${gasto.descripcion}" eliminado correctamente.`);
       if (onSuccess) onSuccess();
     } catch (err) {
       console.error(err);
@@ -442,7 +499,33 @@ export default function GastosAdicionalesModal({
           </button>
         </div>
 
-        <div className="overflow-y-auto p-6 pt-4 space-y-5">
+        {/* Aviso de confirmación */}
+        {feedbackMsg && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex items-center justify-between gap-3 px-6 py-3 bg-emerald-50 dark:bg-emerald-950/60 border-b border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs font-semibold"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <span className="truncate">{feedbackMsg}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
+                setFeedbackMsg(null);
+                setLastAddedId(null);
+              }}
+              className="p-1 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 rounded transition-colors shrink-0 cursor-pointer"
+              aria-label="Cerrar aviso"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        <div ref={scrollBodyRef} className="overflow-y-auto p-6 pt-4 space-y-5">
 
           {avisoEnvioPendiente && (
             <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 rounded-xl p-3.5 flex items-start justify-between gap-3">
@@ -577,7 +660,14 @@ export default function GastosAdicionalesModal({
                 <div className="space-y-2">
                   <p className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-gray-400">Registrados</p>
                   {gastosExtra.map(g => (
-                    <div key={g.id} className="flex items-center gap-3 bg-white dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 rounded-lg px-3 py-2.5">
+                    <div
+                      key={g.id}
+                      className={`flex items-center gap-3 rounded-lg px-3 py-2.5 border transition-colors ${
+                        lastAddedId === g.id
+                          ? 'bg-emerald-50/80 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-700 ring-1 ring-emerald-400/40'
+                          : 'bg-white dark:bg-gray-800/80 border-gray-200 dark:border-gray-700'
+                      }`}
+                    >
                       <CheckCircle2 className={`w-4 h-4 shrink-0 ${g.tipo === 'envio' ? 'text-green-500' : 'text-blue-500'}`} />
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-1.5 flex-wrap">
