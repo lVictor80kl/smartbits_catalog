@@ -6,7 +6,7 @@ import { getCostoTotal } from '../../../utils/costos';
 import { calcularDiferencial, derivarTasaReal, calcularDestino } from '../../../utils/diferencialCambiario';
 import { 
   TrendingUp, TrendingDown, Users, Wallet, ArrowRightLeft, PlusCircle, 
-  Settings, AlertTriangle, ShieldCheck, DollarSign, Landmark, RefreshCw,
+  Settings, Settings2, Fuel, AlertTriangle, ShieldCheck, DollarSign, Landmark, RefreshCw,
   Clock, CheckCircle, Package, Layers, ArrowDownRight, ArrowUpRight, Plus, Edit3,
   X, Pencil, Trash2, SlidersHorizontal, ArrowLeft, Percent
 } from 'lucide-react';
@@ -25,10 +25,20 @@ import {
 } from '../../../utils/capitalSocios';
 import TasasCambioModal from '../../../components/TasasCambioModal';
 import TasasChipsSelector from '../../../components/TasasChipsSelector';
+import { useCategoriasGastos } from '../../../utils/useCategoriasGastos';
+import CategoriasGastosModal from '../../../components/finanzas/CategoriasGastosModal';
+import GasolinaSplitModal from '../../../components/finanzas/GasolinaSplitModal';
 
 
 export default function PanelPrincipal({ onNavigateTab }) {
   const { corte, loading: loadingCorte, tieneCorte } = useCorteContable();
+  const {
+    categorias: categoriasGastos,
+    getCategoriaLabel,
+    esGasolina,
+  } = useCategoriasGastos();
+  const [showCategoriasModal, setShowCategoriasModal] = useState(false);
+  const [showGasolinaModal, setShowGasolinaModal] = useState(false);
 
   // Estados de datos
   const [caja, setCaja] = useState({});
@@ -397,6 +407,10 @@ export default function PanelPrincipal({ onNavigateTab }) {
   // 1. Gasto Operativo
   const handleGuardarGasto = async (e) => {
     e.preventDefault();
+    if (esGasolina(modalGasto.categoria)) {
+      setShowGasolinaModal(true);
+      return;
+    }
     if (!modalGasto.monto || !modalGasto.concepto) return alert("Completa todos los campos");
     const montoNum = Number(modalGasto.monto);
     if (isNaN(montoNum) || montoNum <= 0) return alert("Monto inválido");
@@ -1356,7 +1370,7 @@ export default function PanelPrincipal({ onNavigateTab }) {
                       </div>
                       <div>
                         <p className="text-sm font-bold text-slate-800 dark:text-slate-100">{m.concepto}</p>
-                        <p className="text-xs text-slate-400 dark:text-slate-500 capitalize">{m.categoria} • Cuenta: {m.metodo_pago || 'Caja'} • {fechaStr}</p>
+                        <p className="text-xs text-slate-400 dark:text-slate-500">{getCategoriaLabel(m.categoria)} • Cuenta: {m.metodo_pago || 'Caja'} • {fechaStr}</p>
                       </div>
                     </div>
                     <span className="text-sm font-black text-orange-600 dark:text-orange-400">-${Number(m.monto).toFixed(2)}</span>
@@ -1478,18 +1492,42 @@ export default function PanelPrincipal({ onNavigateTab }) {
             </h3>
             <form onSubmit={handleGuardarGasto} className="space-y-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Categoría</label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="block text-xs font-semibold text-slate-600">Categoría</label>
+                  <button
+                    type="button"
+                    onClick={() => setShowCategoriasModal(true)}
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-brand-600 hover:text-brand-700 cursor-pointer"
+                  >
+                    <Settings2 className="w-3 h-3" />
+                    Configurar
+                  </button>
+                </div>
                 <select
                   value={modalGasto.categoria}
-                  onChange={e => setModalGasto(p => ({ ...p, categoria: e.target.value }))}
+                  onChange={e => {
+                    const nextCat = e.target.value;
+                    setModalGasto(p => ({ ...p, categoria: nextCat }));
+                    if (esGasolina(nextCat)) {
+                      setShowGasolinaModal(true);
+                    }
+                  }}
                   className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
                 >
-                  <option value="publicidad">Publicidad (Ads)</option>
-                  <option value="gasolina">Gasolina / Transporte</option>
-                  <option value="envio">Envíos y Deliverys</option>
-                  <option value="software">Software / Hosting</option>
-                  <option value="otros">Otros</option>
+                  {categoriasGastos.map(cat => (
+                    <option key={cat.key} value={cat.key}>{cat.label}</option>
+                  ))}
                 </select>
+                {esGasolina(modalGasto.categoria) && (
+                  <button
+                    type="button"
+                    onClick={() => setShowGasolinaModal(true)}
+                    className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-bold text-orange-600 hover:text-orange-700 cursor-pointer"
+                  >
+                    <Fuel className="w-3 h-3" />
+                    Abrir división de gasolina (Gasto Op. / Retiro Ysmael)
+                  </button>
+                )}
               </div>
 
               <div>
@@ -2710,6 +2748,36 @@ export default function PanelPrincipal({ onNavigateTab }) {
           </div>
         </div>
       )}
+
+      {/* MODAL DE CONFIGURACIÓN DE CATEGORÍAS DE GASTOS OPERATIVOS */}
+      <CategoriasGastosModal
+        open={showCategoriasModal}
+        onClose={() => setShowCategoriasModal(false)}
+      />
+
+      {/* MODAL DE DIVISIÓN DE GASOLINA (GASTO OP + RETIRO YSMAEL) */}
+      <GasolinaSplitModal
+        open={showGasolinaModal}
+        onClose={() => setShowGasolinaModal(false)}
+        todasCuentas={todasCuentas}
+        tasaCambio={tasaCambio}
+        initialMonto={modalGasto.monto}
+        initialCuenta={modalGasto.metodo_pago}
+        initialTasa={modalGasto.tasa}
+        initialConcepto={modalGasto.concepto}
+        origen="panel"
+        onSaved={() => {
+          setModalGasto({
+            open: false,
+            categoria: categoriasGastos[0]?.key || 'publicidad',
+            concepto: '',
+            monto: '',
+            metodo_pago: 'efectivo',
+            tasa: '',
+            saving: false,
+          });
+        }}
+      />
 
     </div>
   );

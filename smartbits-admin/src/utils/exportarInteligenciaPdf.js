@@ -71,6 +71,16 @@ export function exportarInteligenciaPdf({ data, filtrosLabel = '' }) {
     </tr>
   `).join('');
 
+  const filasGastosCat = (contable.gastosPorCategoria || []).map((c) => `
+    <tr>
+      <td><strong>${escapeHtml(c.label)}</strong></td>
+      <td class="num">${c.cantidad}</td>
+      <td class="num" style="font-weight:700; color:#c2410c;">${fmtUsd(c.totalUsd)}</td>
+      <td class="num">${c.pctDelTotal}%</td>
+      <td class="num">${c.pctDeIngresos}%</td>
+    </tr>
+  `).join('');
+
   const filasMarcas = catalogo.porMarca.slice(0, 8).map((m) => `
     <tr>
       <td><strong>${escapeHtml(m.name)}</strong></td>
@@ -262,6 +272,23 @@ export function exportarInteligenciaPdf({ data, filtrosLabel = '' }) {
         </tr>
       </thead>
       <tbody>${filasMensual}</tbody>
+    </table>
+  </div>` : ''}
+
+  ${filasGastosCat ? `
+  <div class="section">
+    <h2>Desglose de Gastos Operativos por Categoría</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Categoría</th>
+          <th class="num">Movimientos</th>
+          <th class="num">Total USD</th>
+          <th class="num">% del Gasto</th>
+          <th class="num">% de Ingresos</th>
+        </tr>
+      </thead>
+      <tbody>${filasGastosCat}</tbody>
     </table>
   </div>` : ''}
 

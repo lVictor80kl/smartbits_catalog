@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import { collection, getDocs } from 'firebase/firestore';
 import { db } from '../../../firebase';
 import { useCorteContable } from '../../../utils/useCorteContable';
+import { useCategoriasGastos } from '../../../utils/useCategoriasGastos';
+import CategoriasGastosModal from '../../../components/finanzas/CategoriasGastosModal';
 import {
   calcularInteligenciaVentas,
   UMBRALES_DEFAULT,
@@ -50,6 +52,7 @@ import {
   ShieldAlert,
   Award,
   Zap,
+  Settings2,
 } from 'lucide-react';
 
 const COLORS_CHART = ['#2563eb', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4', '#f97316'];
@@ -184,6 +187,8 @@ function CollapsibleSection({ title, subtitle, icon: Icon, iconClass, badge, def
 
 export default function InteligenciaVentas() {
   const { corte, tieneCorte, loading: loadingCorte } = useCorteContable();
+  const { categorias: categoriasGastos } = useCategoriasGastos();
+  const [showCategoriasModal, setShowCategoriasModal] = useState(false);
 
   const [rawData, setRawData] = useState({
     laptops: [],
@@ -242,6 +247,7 @@ export default function InteligenciaVentas() {
         componentes: rawData.componentes,
         ventas: rawData.ventas,
         gastosOperativos: rawData.gastosOperativos,
+        categoriasGastos,
         filtros: {
           alcance,
           periodo,
@@ -257,7 +263,7 @@ export default function InteligenciaVentas() {
       console.error('Error calculando Inteligencia de Ventas:', err);
       return { analisis: null, calcError: err?.message || String(err) };
     }
-  }, [rawData, alcance, periodo, fechaDesde, fechaHasta, respetarCorte, tieneCorte, corte]);
+  }, [rawData, categoriasGastos, alcance, periodo, fechaDesde, fechaHasta, respetarCorte, tieneCorte, corte]);
 
   const alertasPrioritariasCount = useMemo(
     () => (analisis?.tarjetasInteligencia || []).filter((t) => t.severidad === 'danger' || t.severidad === 'warning').length,
@@ -531,7 +537,7 @@ export default function InteligenciaVentas() {
                   </div>
                 </div>
 
-                <div className={`grid grid-cols-1 ${cards.length === 2 ? 'lg:grid-cols-2' : 'lg:grid-cols-3'} gap-4`}>
+                <div className={`grid grid-cols-1 ${cards.length === 2 || cards.length === 4 ? 'lg:grid-cols-2' : 'lg:grid-cols-3'} gap-4`}>
                   {cards.map((card) => {
                     const sev = SEV_CONFIG[card.severidad] || SEV_CONFIG.info;
                     const SevIcon = sev.icon;
@@ -573,6 +579,34 @@ export default function InteligenciaVentas() {
                                   style={{ width: `${Math.min(100, contable.puntoEquilibrio.porcentajeCubierto)}%` }}
                                 />
                               </div>
+                            </div>
+                          )}
+
+                          {/* Mini desglose para Estructura de Gastos Operativos */}
+                          {card.id === 'estructura-gastos-op' && Array.isArray(card.desgloseCategorias) && card.desgloseCategorias.length > 0 && (
+                            <div className="space-y-1.5 pt-1">
+                              {card.desgloseCategorias.map((cat) => (
+                                <div key={cat.key} className="space-y-0.5">
+                                  <div className="flex items-center justify-between text-[11px]">
+                                    <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-200 truncate">
+                                      <span
+                                        className="w-2 h-2 rounded-full shrink-0"
+                                        style={{ backgroundColor: cat.color }}
+                                      />
+                                      <span className="truncate">{cat.label}</span>
+                                    </span>
+                                    <span className="font-bold text-slate-800 dark:text-slate-100 shrink-0 ml-2 tabular-nums">
+                                      {fmtUsd(cat.totalUsd)} <span className="text-slate-400 font-normal">({cat.pctDelTotal}%)</span>
+                                    </span>
+                                  </div>
+                                  <div className="w-full h-1.5 rounded-full bg-slate-200/80 dark:bg-slate-700 overflow-hidden">
+                                    <div
+                                      className="h-full rounded-full"
+                                      style={{ width: `${Math.max(4, cat.pctDelTotal)}%`, backgroundColor: cat.color }}
+                                    />
+                                  </div>
+                                </div>
+                              ))}
                             </div>
                           )}
 
@@ -801,6 +835,91 @@ export default function InteligenciaVentas() {
                 </div>
               </div>
             )}
+
+            {/* Desglose de Gastos Operativos por Categoría */}
+            <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-3">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div>
+                  <h4 className="text-sm font-bold text-slate-800 dark:text-slate-200">
+                    Desglose de Gastos Operativos por Categoría ({fmtUsd(kpis.gastosOperativos)})
+                  </h4>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Distribución real del gasto operativo del periodo para saber exactamente en qué se invierte
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowCategoriasModal(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                >
+                  <Settings2 className="w-3.5 h-3.5" />
+                  Configurar categorías
+                </button>
+              </div>
+
+              {!contable.gastosPorCategoria || contable.gastosPorCategoria.length === 0 ? (
+                <p className="text-xs text-slate-500 dark:text-slate-400 text-center py-6 bg-slate-50 dark:bg-slate-800/40 rounded-xl">
+                  No hay gastos operativos registrados en este periodo.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-center">
+                  <div className="h-60">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie
+                          data={contable.gastosPorCategoria}
+                          dataKey="totalUsd"
+                          nameKey="label"
+                          cx="50%"
+                          cy="50%"
+                          innerRadius={52}
+                          outerRadius={82}
+                          paddingAngle={3}
+                          label={({ label, pctDelTotal }) => (pctDelTotal >= 6 ? `${label} ${pctDelTotal}%` : '')}
+                        >
+                          {contable.gastosPorCategoria.map((entry, idx) => (
+                            <Cell
+                              key={entry.key}
+                              fill={entry.color || COLORS_CHART[idx % COLORS_CHART.length]}
+                            />
+                          ))}
+                        </Pie>
+                        <RechartsTooltip formatter={(v) => fmtUsd(v)} />
+                      </PieChart>
+                    </ResponsiveContainer>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    {contable.gastosPorCategoria.map((cat) => (
+                      <div key={cat.key} className="space-y-1">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="inline-flex items-center gap-2 font-bold text-slate-800 dark:text-slate-100 min-w-0">
+                            <span
+                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                              style={{ backgroundColor: cat.color }}
+                            />
+                            <span className="truncate">{cat.label}</span>
+                            <span className="text-[10px] font-semibold text-slate-400 shrink-0">
+                              ({cat.cantidad} mov.)
+                            </span>
+                          </span>
+                          <span className="font-black text-slate-900 dark:text-white shrink-0 tabular-nums">
+                            {fmtUsd(cat.totalUsd)}{' '}
+                            <span className="text-slate-400 font-semibold">({cat.pctDelTotal}%)</span>
+                          </span>
+                        </div>
+                        <div className="w-full h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                          <div
+                            className="h-full rounded-full transition-all"
+                            style={{ width: `${Math.max(3, cat.pctDelTotal)}%`, backgroundColor: cat.color }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
           </CollapsibleSection>
 
           {/* SECCIÓN 2: CATÁLOGO, SPECS & VELOCIDAD DE CAPITAL */}
@@ -1407,6 +1526,10 @@ export default function InteligenciaVentas() {
           </CollapsibleSection>
         </div>
       )}
+      <CategoriasGastosModal
+        open={showCategoriasModal}
+        onClose={() => setShowCategoriasModal(false)}
+      />
     </div>
   );
 }

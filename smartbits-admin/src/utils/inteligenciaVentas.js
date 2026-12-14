@@ -5,6 +5,11 @@ import {
   tieneEnvioPagado,
 } from './costos.js';
 import { parseDecimalInput, parseTasaInput } from './numeros.js';
+import {
+  CATEGORIAS_GASTOS_DEFAULT,
+  getCategoriaInfo,
+  normalizarKeyCategoria,
+} from './categoriasGastos.js';
 
 const MS_DIA = 1000 * 60 * 60 * 24;
 const MESES_CORTOS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
@@ -485,6 +490,7 @@ export function calcularInteligenciaVentas({
   componentes = [],
   ventas = [],
   gastosOperativos = [],
+  categoriasGastos = CATEGORIAS_GASTOS_DEFAULT,
   filtros = {},
   umbrales = UMBRALES_DEFAULT,
   ahora = new Date(),
@@ -510,9 +516,29 @@ export function calcularInteligenciaVentas({
 
   const ventasPeriodo = todasVentasUnificadas.filter(r => estaEnRango(r.fechaVenta, inicio, fin));
 
-  // 3. Gastos operativos en el periodo (en USD)
+  // 3. Gastos operativos en el periodo (en USD) y desglose por categoría
   const gastosPeriodo = gastosOperativos.filter(g => estaEnRango(parseFecha(g.fecha), inicio, fin));
   const totalGastosOp = round2(gastosPeriodo.reduce((acc, g) => acc + (Number(g.monto) || 0), 0));
+
+  const gastosCatMap = new Map();
+  for (const g of gastosPeriodo) {
+    const montoG = Number(g.monto) || 0;
+    if (montoG <= 0) continue;
+    const key = normalizarKeyCategoria(g.categoria);
+    const info = getCategoriaInfo(key, categoriasGastos);
+    if (!gastosCatMap.has(info.key)) {
+      gastosCatMap.set(info.key, {
+        key: info.key,
+        label: info.label,
+        color: info.color || '#64748b',
+        totalUsd: 0,
+        cantidad: 0,
+      });
+    }
+    const entry = gastosCatMap.get(info.key);
+    entry.totalUsd += montoG;
+    entry.cantidad += 1;
+  }
 
   // 4. Compras de inventario por fecha_compra (con getCostoTotal)
   const comprasPeriodoItems = itemsAlcance.filter(item => estaEnRango(parseFecha(item.fecha_compra), inicio, fin));
@@ -537,6 +563,16 @@ export function calcularInteligenciaVentas({
   const gananciaPorDiaPromedio = ventasConDias.length > 0
     ? round2(ventasConDias.reduce((acc, v) => acc + (v.gananciaPorDia || 0), 0) / ventasConDias.length)
     : 0;
+
+  const gastosPorCategoria = Array.from(gastosCatMap.values())
+    .map((c) => ({
+      ...c,
+      totalUsd: round2(c.totalUsd),
+      promedioUsd: c.cantidad > 0 ? round2(c.totalUsd / c.cantidad) : 0,
+      pctDelTotal: totalGastosOp > 0 ? round2((c.totalUsd / totalGastosOp) * 100) : 0,
+      pctDeIngresos: ingresos > 0 ? round2((c.totalUsd / ingresos) * 100) : 0,
+    }))
+    .sort((a, b) => b.totalUsd - a.totalUsd);
 
   // 6. Serie Mensual Contable (Ingresos, Ganancia Bruta, Gastos Op, Utilidad Neta, Compras)
   const mesesMap = new Map();
@@ -1028,7 +1064,7 @@ export function calcularInteligenciaVentas({
 
   // 14. Generar Tarjetas de Inteligencia Accionables (4 categorías)
   const tarjetasInteligencia = construirTarjetasInteligencia({
-    kpis: { ingresos, gananciaBruta, utilidadNeta, unidadesVendidas, diasPromedioInv, gananciaPorDiaPromedio },
+    kpis: { ingresos, gananciaBruta, gastosOperativos: totalGastosOp, utilidadNeta, unidadesVendidas, diasPromedioInv, gananciaPorDiaPromedio },
     contable: {
       mejorMesIngresos,
       mejorMesGanancia,
@@ -1038,6 +1074,7 @@ export function calcularInteligenciaVentas({
       puntoEquilibrio,
       balanceComprasVentas: { comprasPeriodo: inversionComprasPeriodo, ventasPeriodo: ingresos, ratioComprasSobreVentas, estado: estadoBalance },
       coberturaStock: { unidadesDisponibles: disponibles.length, ritmoVentasMensual, mesesCobertura },
+      gastosPorCategoria,
     },
     catalogo: { porMarca, porCpu, porBandaPrecio },
     inventario: {
@@ -1103,6 +1140,7 @@ export function calcularInteligenciaVentas({
         ritmoVentasMensual,
         mesesCobertura,
       },
+      gastosPorCategoria,
     },
     catalogo: {
       porMarca,
@@ -1328,6 +1366,48 @@ function construirTarjetasInteligencia({ kpis, contable, catalogo, inventario, c
         ? 'Activa nuevas compras en eBay considerando los 15–25 días de tránsito.'
         : 'Mantén el ritmo actual de reposición alineado al volumen mensual.',
   });
+
+  // 3D. Estructura de Gastos Operativos por Categoría
+  const gastosCats = Array.isArray(contable.gastosPorCategoria) ? contable.gastosPorCategoria : [];
+  const totalGastosPeriodo = Number(kpis.gastosOperativos) || 0;
+  if (gastosCats.length > 0 && totalGastosPeriodo > 0) {
+    const top1 = gastosCats[0];
+    const otrosCat = gastosCats.find((c) => c.key === 'otros');
+    const pctOtros = otrosCat?.pctDelTotal || 0;
+    const pctSobreBruta = kpis.gananciaBruta > 0 ? round2((totalGastosPeriodo / kpis.gananciaBruta) * 100) : 0;
+    const topResumen = gastosCats
+      .slice(0, 3)
+      .map((c) => `${c.label} ($${c.totalUsd.toFixed(0)}, ${c.pctDelTotal}%)`)
+      .join(' · ');
+
+    tarjetas.push({
+      id: 'estructura-gastos-op',
+      categoria: 'contable',
+      severidad: pctSobreBruta >= 35 || pctOtros >= 30 ? 'warning' : 'info',
+      titulo: 'En qué se va el Gasto Operativo',
+      metricaPrincipal: `${top1.label}`,
+      metricaSecundaria: `$${top1.totalUsd.toFixed(2)} (${top1.pctDelTotal}% de $${totalGastosPeriodo.toFixed(0)} total)`,
+      resumen: `Top categorías: ${topResumen}.${kpis.gananciaBruta > 0 ? ` Los gastos op. representan el ${pctSobreBruta}% de tu ganancia bruta.` : ''}`,
+      recomendacion: pctOtros >= 30
+        ? `Un ${pctOtros}% está en "Otros": crea categorías específicas para tener mejor control financiero.`
+        : pctSobreBruta >= 35
+          ? `Los gastos operativos superan el 35% de tu ganancia bruta: revisa ${top1.label} para proteger la utilidad neta.`
+          : `Estructura de gastos bajo control. Monitorea ${top1.label} como tu principal partida operativa.`,
+      desgloseCategorias: gastosCats.slice(0, 4),
+    });
+  } else {
+    tarjetas.push({
+      id: 'estructura-gastos-op',
+      categoria: 'contable',
+      severidad: 'info',
+      titulo: 'Estructura de Gastos Operativos',
+      metricaPrincipal: '$0.00',
+      metricaSecundaria: 'Sin gastos en el periodo',
+      resumen: 'No se registraron gastos operativos en el rango de fechas seleccionado.',
+      recomendacion: 'Usa categorías configurables al registrar tus gastos para identificar dónde se concentra el presupuesto.',
+      desgloseCategorias: [],
+    });
+  }
 
   // --- BLOQUE 4: COMERCIAL Y CAJA ---
   // 4A. Exposición Cambiaria USD vs Bs

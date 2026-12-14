@@ -17,17 +17,29 @@ import {
 import { 
   TrendingDown, Users, ArrowRightLeft, PlusCircle, Search, Trash2, Edit2, 
   Loader2, Filter, AlertCircle, CheckCircle, Calendar, RefreshCw, X, Save, Lock,
-  SlidersHorizontal
+  SlidersHorizontal, Settings2, Fuel
 } from 'lucide-react';
 import { esPeriodoCerrado, registrarSpreadBs } from '../../../utils/capitalSocios';
 import { useCierresMensuales } from '../../../utils/useReporteMensualVivo';
+import { useCategoriasGastos } from '../../../utils/useCategoriasGastos';
 import ResponsiveSheet from '../../../components/ui/ResponsiveSheet';
+import CategoriasGastosModal from '../../../components/finanzas/CategoriasGastosModal';
+import GasolinaSplitModal from '../../../components/finanzas/GasolinaSplitModal';
 
 export default function Movimientos() {
   const { corte, loading: loadingCorte } = useCorteContable();
   const [showMobileFilters, setShowMobileFilters] = useState(false);
   const { todasCuentas, cuentasUSD, cuentasBS, tasaCambio: tasaHook, saldos, loading: loadingCuentas } = useCuentasCaja();
   const { periodosCerradosSet } = useCierresMensuales();
+  const {
+    categorias: categoriasGastos,
+    getCategoriaLabel,
+    getCategoriaColor,
+    esGasolina,
+  } = useCategoriasGastos();
+
+  const [showCategoriasModal, setShowCategoriasModal] = useState(false);
+  const [showGasolinaModal, setShowGasolinaModal] = useState(false);
 
   // Tipo de operación en formulario: 'gasto_op' | 'retiro' | 'transferencia'
   const [tipoOperacion, setTipoOperacion] = useState('gasto_op');
@@ -419,6 +431,11 @@ export default function Movimientos() {
 
     try {
       if (tipoOperacion === 'gasto_op') {
+        if (esGasolina(formGasto.categoria)) {
+          setSaving(false);
+          setShowGasolinaModal(true);
+          return;
+        }
         if (!formGasto.monto || !formGasto.concepto) throw new Error("Completa todos los campos requeridos.");
         const montoNum = parseDecimalInput(formGasto.monto);
         if (montoNum <= 0) throw new Error("Monto inválido");
@@ -913,7 +930,7 @@ export default function Movimientos() {
     if (busqueda.trim()) {
       const q = busqueda.toLowerCase();
       const txtConcepto = (m.concepto || '').toLowerCase();
-      const txtCat = (m.categoria || '').toLowerCase();
+      const txtCat = `${m.categoria || ''} ${m.tipo_mov === 'gasto_op' ? getCategoriaLabel(m.categoria) : ''}`.toLowerCase();
       const txtSocio = (m.socio || '').toLowerCase();
       const txtCuentas = `${m.cuenta_origen || ''} ${m.cuenta_destino || ''} ${m.metodo_pago || ''}`.toLowerCase();
       return txtConcepto.includes(q) || txtCat.includes(q) || txtSocio.includes(q) || txtCuentas.includes(q);
@@ -1050,18 +1067,43 @@ export default function Movimientos() {
           {tipoOperacion === 'gasto_op' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Categoría</label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="block text-xs font-bold text-slate-700">Categoría</label>
+                  <button
+                    type="button"
+                    onClick={() => setShowCategoriasModal(true)}
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-brand-600 hover:text-brand-700 cursor-pointer"
+                    title="Configurar categorías de gastos operativos"
+                  >
+                    <Settings2 className="w-3 h-3" />
+                    Configurar
+                  </button>
+                </div>
                 <select
                   value={formGasto.categoria}
-                  onChange={e => setFormGasto(p => ({ ...p, categoria: e.target.value }))}
+                  onChange={e => {
+                    const nextCat = e.target.value;
+                    setFormGasto(p => ({ ...p, categoria: nextCat }));
+                    if (esGasolina(nextCat)) {
+                      setShowGasolinaModal(true);
+                    }
+                  }}
                   className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-brand-500 bg-white"
                 >
-                  <option value="publicidad">Publicidad (Ads)</option>
-                  <option value="gasolina">Gasolina / Transporte</option>
-                  <option value="envio">Envíos y Deliverys</option>
-                  <option value="software">Software / Hosting</option>
-                  <option value="otros">Otros</option>
+                  {categoriasGastos.map(cat => (
+                    <option key={cat.key} value={cat.key}>{cat.label}</option>
+                  ))}
                 </select>
+                {esGasolina(formGasto.categoria) && (
+                  <button
+                    type="button"
+                    onClick={() => setShowGasolinaModal(true)}
+                    className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-bold text-orange-600 hover:text-orange-700 cursor-pointer"
+                  >
+                    <Fuel className="w-3 h-3" />
+                    Abrir división de gasolina (Gasto Op. / Retiro Ysmael)
+                  </button>
+                )}
               </div>
 
               <div>
@@ -1635,8 +1677,12 @@ export default function Movimientos() {
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex items-center gap-2 flex-wrap min-w-0">
                           {item.tipo_mov === 'gasto_op' && (
-                            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-orange-100 text-orange-700">
-                              Gasto Op ({item.categoria})
+                            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold bg-orange-100 text-orange-700">
+                              <span
+                                className="w-2 h-2 rounded-full shrink-0"
+                                style={{ backgroundColor: getCategoriaColor(item.categoria) }}
+                              />
+                              Gasto Op ({getCategoriaLabel(item.categoria)})
                             </span>
                           )}
                           {item.tipo_mov === 'compra_inventario' && item.categoria === 'envio' && (
@@ -1856,8 +1902,12 @@ export default function Movimientos() {
 
                       <td className="px-4 py-3 whitespace-nowrap">
                         {item.tipo_mov === 'gasto_op' && (
-                          <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-orange-100 text-orange-700">
-                            Gasto Op ({item.categoria})
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-orange-100 text-orange-700">
+                            <span
+                              className="w-2 h-2 rounded-full shrink-0"
+                              style={{ backgroundColor: getCategoriaColor(item.categoria) }}
+                            />
+                            Gasto Op ({getCategoriaLabel(item.categoria)})
                           </span>
                         )}
                         {item.tipo_mov === 'compra_inventario' && item.categoria === 'envio' && (
@@ -2130,6 +2180,36 @@ export default function Movimientos() {
           </div>
         )}
       </ResponsiveSheet>
+
+      {/* MODAL DE CONFIGURACIÓN DE CATEGORÍAS DE GASTOS OPERATIVOS */}
+      <CategoriasGastosModal
+        open={showCategoriasModal}
+        onClose={() => setShowCategoriasModal(false)}
+      />
+
+      {/* MODAL DE DIVISIÓN DE GASOLINA (GASTO OP + RETIRO YSMAEL) */}
+      <GasolinaSplitModal
+        open={showGasolinaModal}
+        onClose={() => setShowGasolinaModal(false)}
+        todasCuentas={todasCuentas}
+        tasaCambio={tasaCambio}
+        initialMonto={formGasto.monto}
+        initialCuenta={formGasto.metodo_pago}
+        initialTasa={formGasto.tasa}
+        initialConcepto={formGasto.concepto}
+        origen="movimientos"
+        onSaved={() => {
+          setFormGasto({
+            categoria: categoriasGastos[0]?.key || 'publicidad',
+            concepto: '',
+            monto: '',
+            metodo_pago: 'efectivo',
+            tasa: '',
+            laptop_id: '',
+            venta_id: '',
+          });
+        }}
+      />
 
     </div>
   );

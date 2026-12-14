@@ -6,6 +6,12 @@ import {
   obtenerBandaPrecio,
   calcularInteligenciaVentas,
 } from '../src/utils/inteligenciaVentas.js';
+import {
+  calcularDivisionGasolina,
+  esCategoriaGasolina,
+  getCategoriaInfo,
+  slugifyCategoriaKey,
+} from '../src/utils/categoriasGastos.js';
 
 // 1. Normalizadores de specs
 assert.equal(normalizarCpu('Intel Core i5-1135G7'), 'Intel Core i5');
@@ -165,8 +171,8 @@ const ventas = [
 ];
 
 const gastosOperativos = [
-  { id: 'g-1', fecha: '2026-05-03', monto: 150, concepto: 'Alquiler / Internet' },
-  { id: 'g-2', fecha: '2026-04-05', monto: 100, concepto: 'Publicidad' },
+  { id: 'g-1', fecha: '2026-05-03', monto: 150, categoria: 'alquiler', concepto: 'Alquiler / Internet' },
+  { id: 'g-2', fecha: '2026-04-05', monto: 100, categoria: 'publicidad', concepto: 'Publicidad' },
 ];
 
 const res = calcularInteligenciaVentas({
@@ -230,5 +236,34 @@ const resCorte = calcularInteligenciaVentas({
 });
 assert.equal(resCorte.kpis.unidadesVendidas, 2); // solo lap-1 y lap-2 de Mayo
 assert.equal(resCorte.kpis.ingresos, 870);
+
+// Verificar desglose de gastos operativos por categoría
+assert.equal(res.contable.gastosPorCategoria.length, 2);
+assert.equal(res.contable.gastosPorCategoria[0].key, 'alquiler');
+assert.equal(res.contable.gastosPorCategoria[0].totalUsd, 150);
+assert.equal(res.contable.gastosPorCategoria[0].pctDelTotal, 60);
+assert.equal(res.contable.gastosPorCategoria[1].key, 'publicidad');
+assert.equal(res.contable.gastosPorCategoria[1].totalUsd, 100);
+assert.equal(res.contable.gastosPorCategoria[1].pctDelTotal, 40);
+assert.ok(res.tarjetasInteligencia.some(t => t.id === 'estructura-gastos-op'));
+
+// Verificar división de gasolina (exactitud al centavo)
+const divPar = calcularDivisionGasolina(40, 50);
+assert.equal(divPar.montoGastoOp, 20);
+assert.equal(divPar.montoRetiroYsmael, 20);
+
+const divImpar = calcularDivisionGasolina(15.01, 50);
+assert.equal(divImpar.montoGastoOp, 7.51);
+assert.equal(divImpar.montoRetiroYsmael, 7.5);
+assert.equal(Math.round((divImpar.montoGastoOp + divImpar.montoRetiroYsmael) * 100) / 100, 15.01);
+
+const div6040 = calcularDivisionGasolina(100, 60);
+assert.equal(div6040.montoGastoOp, 60);
+assert.equal(div6040.montoRetiroYsmael, 40);
+
+assert.equal(esCategoriaGasolina('gasolina'), true);
+assert.equal(esCategoriaGasolina('publicidad'), false);
+assert.equal(slugifyCategoriaKey('Comida / Viáticos', ['comida_viaticos']), 'comida_viaticos_2');
+assert.equal(getCategoriaInfo('envios').key, 'envio');
 
 console.log('✅ Todos los tests de inteligenciaVentas pasaron correctamente.');
