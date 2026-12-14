@@ -48,6 +48,7 @@ export default function GastosAdicionalesModal({
   const [modoDistribucion, setModoDistribucion] = useState('dividir'); // 'dividir' | 'fijo'
   const [form, setForm] = useState({ descripcion: '', monto: '', cuenta_key: 'binance', tasa: '' });
   const [yaRegistradoEnCaja, setYaRegistradoEnCaja] = useState(false);
+  const [monedaSinCaja, setMonedaSinCaja] = useState('USD'); // 'USD' | 'BS'
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
 
@@ -55,7 +56,7 @@ export default function GastosAdicionalesModal({
   if (isBulk && itemsList.length === 0) return null;
 
   const cuentaSel = todasCuentas.find(c => c.key === form.cuenta_key);
-  const esBs = !yaRegistradoEnCaja && cuentaSel?.moneda === 'BS';
+  const esBs = yaRegistradoEnCaja ? monedaSinCaja === 'BS' : cuentaSel?.moneda === 'BS';
   const montoNum = parseDecimalInput(form.monto);
   const tasaUsada = esBs ? (parseTasaInput(form.tasa) || tasaCambio) : null;
 
@@ -221,6 +222,7 @@ export default function GastosAdicionalesModal({
       await batch.commit();
       setForm({ descripcion: '', monto: '', cuenta_key: form.cuenta_key, tasa: '' });
       setYaRegistradoEnCaja(false);
+      setMonedaSinCaja('USD');
       if (onSuccess) onSuccess();
     } catch (err) {
       console.error(err);
@@ -621,7 +623,13 @@ export default function GastosAdicionalesModal({
                 <input
                   type="checkbox"
                   checked={yaRegistradoEnCaja}
-                  onChange={e => setYaRegistradoEnCaja(e.target.checked)}
+                  onChange={e => {
+                    const checked = e.target.checked;
+                    setYaRegistradoEnCaja(checked);
+                    if (checked) {
+                      setMonedaSinCaja(cuentaSel?.moneda === 'BS' ? 'BS' : 'USD');
+                    }
+                  }}
                   className="w-4 h-4 mt-0.5 rounded border-amber-300 text-amber-600 focus:ring-amber-500 cursor-pointer"
                 />
                 <div className="text-xs">
@@ -666,6 +674,42 @@ export default function GastosAdicionalesModal({
                 className="w-full px-3 py-2 border border-slate-300 dark:border-gray-700 rounded-lg text-sm focus:ring-2 focus:ring-brand-500 bg-white dark:bg-gray-800 text-slate-800 dark:text-gray-100 placeholder-slate-400 dark:placeholder-gray-500"
               />
             </div>
+
+            {/* Selector de moneda cuando el gasto ya está registrado en caja */}
+            {yaRegistradoEnCaja && (
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-gray-300 mb-1">
+                  Moneda del gasto
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMonedaSinCaja('USD');
+                      setForm(p => ({ ...p, tasa: '' }));
+                    }}
+                    className={`py-2 px-3 rounded-lg border-2 text-xs font-bold transition-colors cursor-pointer ${
+                      monedaSinCaja === 'USD'
+                        ? 'border-amber-500 bg-amber-50 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200'
+                        : 'border-slate-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-slate-500 dark:text-gray-400 hover:border-slate-300 dark:hover:border-gray-600'
+                    }`}
+                  >
+                    Dólares ($)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMonedaSinCaja('BS')}
+                    className={`py-2 px-3 rounded-lg border-2 text-xs font-bold transition-colors cursor-pointer ${
+                      monedaSinCaja === 'BS'
+                        ? 'border-amber-500 bg-amber-50 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200'
+                        : 'border-slate-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-slate-500 dark:text-gray-400 hover:border-slate-300 dark:hover:border-gray-600'
+                    }`}
+                  >
+                    Bolívares (Bs)
+                  </button>
+                </div>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {/* Monto */}
@@ -773,9 +817,16 @@ export default function GastosAdicionalesModal({
                     {esBs && <span className="text-[10px] text-slate-400 font-normal ml-1">({fmtBs(montoOriginalPorItem)})</span>}
                   </span>
                 </div>
-                {!yaRegistradoEnCaja && (
+                {!yaRegistradoEnCaja ? (
                   <div className="flex items-center justify-between border-t border-slate-800 pt-1.5">
                     <span className="text-slate-300">Total a descontar de cuenta ({cuentaSel?.label || form.cuenta_key}):</span>
+                    <span className="font-black text-amber-300 text-sm">
+                      {esBs ? `${fmtBs(montoOriginalTotal)} (≈ ${fmtUsd(montoUsdTotal)})` : fmtUsd(montoUsdTotal)}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between border-t border-slate-800 pt-1.5">
+                    <span className="text-slate-300">Total del lote (sin descontar de caja):</span>
                     <span className="font-black text-amber-300 text-sm">
                       {esBs ? `${fmtBs(montoOriginalTotal)} (≈ ${fmtUsd(montoUsdTotal)})` : fmtUsd(montoUsdTotal)}
                     </span>
