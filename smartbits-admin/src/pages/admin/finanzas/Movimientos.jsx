@@ -995,63 +995,52 @@ export default function Movimientos() {
     <div className="max-w-6xl mx-auto space-y-6">
       
       {/* FORMULARIO UNIFICADO DE MOVIMIENTOS */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-5">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
-          <div>
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-6 space-y-5 overflow-hidden">
+        <div className="flex flex-col gap-3.5 pb-4 border-b border-slate-100">
+          <div className="min-w-0">
             <h3 className="text-lg font-black text-slate-800 flex items-center gap-2">
-              <PlusCircle className="w-5 h-5 text-brand-600" />
-              Nuevo Movimiento
+              <PlusCircle className="w-5 h-5 text-brand-600 shrink-0" />
+              <span>Nuevo Movimiento</span>
             </h3>
-            <p className="text-xs text-slate-500">Registra gastos operativos, retiros o transferencias entre tus cuentas</p>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Registra gastos operativos, retiros o transferencias entre tus cuentas
+            </p>
           </div>
 
-          {/* SELECTOR DE TIPO (PILLS) */}
-          <div className="flex bg-slate-100 p-1 rounded-xl w-full sm:w-auto">
-            <button
-              type="button"
-              onClick={() => setTipoOperacion('gasto_op')}
-              className={`flex-1 sm:flex-none px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center justify-center gap-1.5 ${
-                tipoOperacion === 'gasto_op' ? 'bg-orange-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <TrendingDown className="w-3.5 h-3.5" /> Gasto Operativo
-            </button>
-            <button
-              type="button"
-              onClick={() => setTipoOperacion('retiro')}
-              className={`flex-1 sm:flex-none px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center justify-center gap-1.5 ${
-                tipoOperacion === 'retiro' ? 'bg-red-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Users className="w-3.5 h-3.5" /> Retiro Socio
-            </button>
-            <button
-              type="button"
-              onClick={() => setTipoOperacion('aporte_capital')}
-              className={`flex-1 sm:flex-none px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center justify-center gap-1.5 ${
-                tipoOperacion === 'aporte_capital' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <PlusCircle className="w-3.5 h-3.5" /> Aporte Capital
-            </button>
-            <button
-              type="button"
-              onClick={() => setTipoOperacion('transferencia')}
-              className={`flex-1 sm:flex-none px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center justify-center gap-1.5 ${
-                tipoOperacion === 'transferencia' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <ArrowRightLeft className="w-3.5 h-3.5" /> Transferencia
-            </button>
-            <button
-              type="button"
-              onClick={() => setTipoOperacion('reembolso')}
-              className={`flex-1 sm:flex-none px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center justify-center gap-1.5 ${
-                tipoOperacion === 'reembolso' ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <RefreshCw className="w-3.5 h-3.5" /> Reembolso
-            </button>
+          {/* SELECTOR DE TIPO (PILLS) - Responsive grid en móvil y barra flexible sin desborde en tablet/PC */}
+          <div
+            role="tablist"
+            aria-label="Tipo de movimiento"
+            className="w-full max-w-full bg-slate-100 p-1.5 rounded-xl grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap"
+          >
+            {[
+              { id: 'gasto_op', label: 'Gasto Operativo', icon: TrendingDown, activeClass: 'bg-orange-600 text-white shadow-sm' },
+              { id: 'retiro', label: 'Retiro Socio', icon: Users, activeClass: 'bg-red-600 text-white shadow-sm' },
+              { id: 'aporte_capital', label: 'Aporte Capital', icon: PlusCircle, activeClass: 'bg-blue-600 text-white shadow-sm' },
+              { id: 'transferencia', label: 'Transferencia', icon: ArrowRightLeft, activeClass: 'bg-indigo-600 text-white shadow-sm' },
+              { id: 'reembolso', label: 'Reembolso', icon: RefreshCw, activeClass: 'bg-emerald-600 text-white shadow-sm', fullRowOnMobile: true },
+            ].map(({ id, label, icon: Icon, activeClass, fullRowOnMobile }) => {
+              const isActive = tipoOperacion === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => setTipoOperacion(id)}
+                  className={`min-h-[44px] sm:min-h-[38px] px-2.5 sm:px-3.5 py-2 sm:py-1.5 rounded-lg text-[11px] min-[375px]:text-xs font-bold leading-tight transition-all duration-150 flex items-center justify-center gap-1.5 min-w-0 sm:flex-1 sm:min-w-[136px] cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-1 ${
+                    fullRowOnMobile ? 'col-span-2 sm:col-span-1' : ''
+                  } ${
+                    isActive
+                      ? activeClass
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/70 dark:hover:text-white dark:hover:bg-slate-800/60'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span className="truncate">{label}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
