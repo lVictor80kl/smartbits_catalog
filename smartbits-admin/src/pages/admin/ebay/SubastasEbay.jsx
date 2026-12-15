@@ -34,6 +34,7 @@ import { useAuth } from '../../../context/AuthContext';
 import {
   ESTADOS_SUBASTA,
   DEFAULT_SUBASTAS_CONFIG,
+  DEFAULT_TELEGRAM_TEMPLATE,
   calcularPujaMaxima,
   extraerEbayItemId,
   esEstadoActivo,
@@ -515,6 +516,7 @@ export default function SubastasEbay() {
     setConfigDraft({
       ...config,
       minutosAlerta: [...(config.minutosAlerta || [30, 10])],
+      plantillaTelegram: config.plantillaTelegram || DEFAULT_TELEGRAM_TEMPLATE,
       presets: {
         laptop: { ...config.presets.laptop },
         componente: { ...config.presets.componente },
@@ -535,6 +537,7 @@ export default function SubastasEbay() {
         body: JSON.stringify({
           subasta: previewSubasta,
           minutos,
+          plantilla: configDraft.plantillaTelegram || DEFAULT_TELEGRAM_TEMPLATE,
         }),
       });
       const json = await resp.json();
@@ -575,6 +578,11 @@ export default function SubastasEbay() {
     const sanitized = {
       minutosAlerta: minutosLimpios,
       avisarSiCargadaSniper: Boolean(configDraft.avisarSiCargadaSniper),
+      plantillaTelegram:
+        typeof configDraft.plantillaTelegram === 'string' &&
+        configDraft.plantillaTelegram.trim()
+          ? configDraft.plantillaTelegram.trim()
+          : DEFAULT_TELEGRAM_TEMPLATE,
       presets: {
         laptop: {
           label: 'Laptop',
@@ -1711,30 +1719,98 @@ export default function SubastasEbay() {
                 ))}
               </div>
 
-              {/* Vista previa del mensaje de Telegram + Botón de prueba */}
-              <div className="space-y-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+              {/* Plantilla editable del mensaje de Telegram + Vista previa + Botón de prueba */}
+              <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <h3 className="text-xs font-extrabold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-                    Vista previa del mensaje de Telegram
+                    Plantilla del mensaje de Telegram
                   </h3>
-                  <button
-                    type="button"
-                    disabled={testingWa}
-                    onClick={handleSendTestWhatsApp}
-                    className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white cursor-pointer transition-colors"
-                  >
-                    {testingWa ? (
-                      <>
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        <span>Enviando...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Send className="h-3.5 w-3.5" />
-                        <span>Enviar alerta de prueba</span>
-                      </>
-                    )}
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setConfigDraft((prev) => ({
+                          ...prev,
+                          plantillaTelegram: DEFAULT_TELEGRAM_TEMPLATE,
+                        }))
+                      }
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-500 dark:text-neutral-300 hover:text-slate-800 dark:hover:text-white cursor-pointer"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      Restaurar plantilla
+                    </button>
+                    <button
+                      type="button"
+                      disabled={testingWa}
+                      onClick={handleSendTestWhatsApp}
+                      className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white cursor-pointer transition-colors"
+                    >
+                      {testingWa ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          <span>Enviando...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Send className="h-3.5 w-3.5" />
+                          <span>Enviar prueba</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Editor de plantilla */}
+                <div className="space-y-2">
+                  <textarea
+                    rows={7}
+                    value={configDraft.plantillaTelegram ?? DEFAULT_TELEGRAM_TEMPLATE}
+                    onChange={(e) =>
+                      setConfigDraft((prev) => ({
+                        ...prev,
+                        plantillaTelegram: e.target.value,
+                      }))
+                    }
+                    className="w-full p-3 text-xs font-mono rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:border-brand-500 outline-none leading-relaxed"
+                  />
+                  <div className="flex flex-wrap gap-1">
+                    {[
+                      '{puja_maxima}',
+                      '{minutos}',
+                      '{titulo}',
+                      '{precio_venta}',
+                      '{envio_usa}',
+                      '{envio_vzla}',
+                      '{extras}',
+                      '{ganancia}',
+                      '{estado_sniper}',
+                      '{nota}',
+                      '{link}',
+                    ].map((token) => (
+                      <button
+                        key={token}
+                        type="button"
+                        onClick={() =>
+                          setConfigDraft((prev) => ({
+                            ...prev,
+                            plantillaTelegram: `${prev.plantillaTelegram || ''}${
+                              (prev.plantillaTelegram || '').endsWith(' ') ||
+                              (prev.plantillaTelegram || '').endsWith('\n')
+                                ? ''
+                                : ' '
+                            }${token}`,
+                          }))
+                        }
+                        className="px-2 py-1 rounded-md text-[10px] font-mono font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-neutral-200 border border-slate-200 dark:border-slate-700 hover:bg-teal-50 hover:text-teal-700 dark:hover:bg-slate-700 cursor-pointer"
+                        title="Toca para insertar variable en el mensaje"
+                      >
+                        {token}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-neutral-400">
+                    Usa <code className="font-mono">*texto*</code> para <strong>negrita</strong> en Telegram.
+                  </p>
                 </div>
 
                 {waTestFeedback && (
@@ -1754,11 +1830,17 @@ export default function SubastasEbay() {
                   </div>
                 )}
 
-                <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-sans whitespace-pre-line text-emerald-950 dark:text-emerald-100 leading-relaxed">
-                  {generarPreviewWhatsApp(
-                    previewSubasta,
-                    configDraft.minutosAlerta?.[1] || configDraft.minutosAlerta?.[0] || 10
-                  )}
+                <div className="space-y-1">
+                  <p className="text-[11px] font-bold text-slate-600 dark:text-neutral-300">
+                    Vista previa con datos de ejemplo:
+                  </p>
+                  <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-sans whitespace-pre-line text-emerald-950 dark:text-emerald-100 leading-relaxed">
+                    {generarPreviewWhatsApp(
+                      previewSubasta,
+                      configDraft.minutosAlerta?.[1] || configDraft.minutosAlerta?.[0] || 10,
+                      configDraft.plantillaTelegram
+                    )}
+                  </div>
                 </div>
               </div>
 

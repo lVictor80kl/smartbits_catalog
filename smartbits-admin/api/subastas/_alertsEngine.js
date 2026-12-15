@@ -269,6 +269,7 @@ export async function runSubastasAlertsCheck(env = process.env) {
       env,
       subasta,
       minutosRestantes: minsLeft,
+      plantilla: configData.plantillaTelegram || null,
     });
 
     if (notifyResult.success) {

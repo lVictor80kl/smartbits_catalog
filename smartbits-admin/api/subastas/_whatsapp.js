@@ -47,7 +47,19 @@ export function buildAuctionAlertMessage(subasta, minutosRestantes) {
   return lines.join('\n');
 }
 
-export function buildAuctionTelegramHtml(subasta, minutosRestantes) {
+export const DEFAULT_TELEGRAM_TEMPLATE = `⏰ *SUBASTA POR TERMINAR ({minutos} min)*
+
+━━━━━━━━━━━━━━━━━━
+💵 *PUJA MÁXIMA: {puja_maxima}* 💵
+━━━━━━━━━━━━━━━━━━
+
+📦 *Artículo:* {titulo}
+📊 *Cálculo:* Venta {precio_venta} − (USA {envio_usa} + Vzla {envio_vzla} + Extras {extras} + Gan. {ganancia})
+{estado_sniper}
+{nota}
+🔗 {link}`;
+
+export function buildAuctionTelegramHtml(subasta, minutosRestantes, plantilla = null) {
   const venta = Number(subasta.precioVenta) || 0;
   const usa = Number(subasta.envioUsa) || 0;
   const vzla = Number(subasta.envioVzla) || 0;
@@ -55,29 +67,44 @@ export function buildAuctionTelegramHtml(subasta, minutosRestantes) {
   const ganancia = Number(subasta.ganancia) || 0;
   const pujaMax = Math.max(0, Number((venta - (usa + vzla + extras + ganancia)).toFixed(2)));
 
-  const estadoLine =
+  const template =
+    typeof plantilla === 'string' && plantilla.trim()
+      ? plantilla
+      : DEFAULT_TELEGRAM_TEMPLATE;
+
+  const estadoSniper =
     subasta.estado === 'cargada_sniper'
-      ? '✅ <b>Estado:</b> YA cargada en Sniper'
-      : '⚠️ <b>Estado:</b> PENDIENTE de cargar en Sniper';
+      ? '✅ *Estado:* YA cargada en Sniper'
+      : '⚠️ *Estado:* PENDIENTE de cargar en Sniper';
 
-  const lines = [
-    `⏰ <b>SUBASTA POR TERMINAR (${Math.max(1, Math.round(minutosRestantes))} min)</b>`,
-    '',
-    `📦 <b>Artículo:</b> ${escapeHtml(subasta.titulo || 'Subasta eBay')}`,
-    `💰 <b>Puja máxima:</b> <code>${fmtUSD(pujaMax)}</code>`,
-    `📊 <b>Cálculo:</b> Venta ${fmtUSD(venta)} − (USA ${fmtUSD(usa)} + Vzla ${fmtUSD(vzla)} + Extras ${fmtUSD(extras)} + Gan. ${fmtUSD(ganancia)})`,
-    estadoLine,
-  ];
+  const notaLine = subasta.notas ? `📝 *Nota:* ${subasta.notas}` : '';
 
-  if (subasta.notas) {
-    lines.push(`📝 <b>Nota:</b> ${escapeHtml(subasta.notas)}`);
+  const replacements = {
+    '{minutos}': String(Math.max(1, Math.round(minutosRestantes))),
+    '{puja_maxima}': fmtUSD(pujaMax),
+    '{titulo}': subasta.titulo || 'Subasta eBay',
+    '{precio_venta}': fmtUSD(venta),
+    '{envio_usa}': fmtUSD(usa),
+    '{envio_vzla}': fmtUSD(vzla),
+    '{extras}': fmtUSD(extras),
+    '{ganancia}': fmtUSD(ganancia),
+    '{estado_sniper}': estadoSniper,
+    '{nota}': notaLine,
+    '{link}': subasta.url || '',
+  };
+
+  let rendered = template;
+  for (const [token, value] of Object.entries(replacements)) {
+    rendered = rendered.split(token).join(value);
   }
 
-  if (subasta.url) {
-    lines.push('', `🔗 ${escapeHtml(subasta.url)}`);
-  }
+  rendered = rendered.replace(/\n{3,}/g, '\n\n').trim();
 
-  return lines.join('\n');
+  // Escapar HTML primero y luego convertir *negrita* y `codigo` de la plantilla a HTML de Telegram
+  let html = escapeHtml(rendered);
+  html = html.replace(/\*([^*\n]+)\*/g, '<b>$1</b>');
+  html = html.replace(/`([^`\n]+)`/g, '<code>$1</code>');
+  return html;
 }
 
 export async function sendTelegramAlert({ botToken, chatId, htmlText, url = null }) {
@@ -173,14 +200,20 @@ export async function sendCallMeBotWhatsApp({ phone, apiKey, text }) {
 /**
  * Envía la alerta por el canal configurado (Telegram prioritario, CallMeBot fallback).
  */
-export async function sendAuctionNotification({ env = process.env, subasta, minutosRestantes, customText = null }) {
+export async function sendAuctionNotification({
+  env = process.env,
+  subasta,
+  minutosRestantes,
+  plantilla = null,
+  customText = null,
+}) {
   const tgToken = (env.TELEGRAM_BOT_TOKEN || '').trim();
   const tgChatId = (env.TELEGRAM_CHAT_ID || '').trim();
 
   if (tgToken && tgChatId) {
     const htmlText = customText
       ? escapeHtml(customText)
-      : buildAuctionTelegramHtml(subasta, minutosRestantes);
+      : buildAuctionTelegramHtml(subasta, minutosRestantes, plantilla);
     return sendTelegramAlert({
       botToken: tgToken,
       chatId: tgChatId,

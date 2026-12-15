@@ -318,6 +318,7 @@ function subastasProxyPlugin(env) {
                 notas: 'Alerta de prueba desde Smartbits Admin',
               },
               minutosRestantes: jsonBody.minutos || 10,
+              plantilla: jsonBody.plantilla || null,
             });
             res.statusCode = result.status || (result.success ? 200 : 400);
             res.setHeader('Content-Type', 'application/json');

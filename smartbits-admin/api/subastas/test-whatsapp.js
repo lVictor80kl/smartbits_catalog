@@ -42,6 +42,7 @@ export default async function handler(req, res) {
       notas: 'Alerta de prueba desde Smartbits Admin',
     },
     minutosRestantes: body.minutos || 10,
+    plantilla: body.plantilla || null,
   });
 
   return res.status(result.status || (result.success ? 200 : 400)).json(result);

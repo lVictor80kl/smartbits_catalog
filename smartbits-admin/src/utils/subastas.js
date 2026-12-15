@@ -31,9 +31,22 @@ export const ESTADOS_SUBASTA = {
   },
 };
 
+export const DEFAULT_TELEGRAM_TEMPLATE = `⏰ *SUBASTA POR TERMINAR ({minutos} min)*
+
+━━━━━━━━━━━━━━━━━━
+💵 *PUJA MÁXIMA: {puja_maxima}* 💵
+━━━━━━━━━━━━━━━━━━
+
+📦 *Artículo:* {titulo}
+📊 *Cálculo:* Venta {precio_venta} − (USA {envio_usa} + Vzla {envio_vzla} + Extras {extras} + Gan. {ganancia})
+{estado_sniper}
+{nota}
+🔗 {link}`;
+
 export const DEFAULT_SUBASTAS_CONFIG = {
   minutosAlerta: [30, 10],
   avisarSiCargadaSniper: true,
+  plantillaTelegram: DEFAULT_TELEGRAM_TEMPLATE,
   presets: {
     laptop: {
       label: 'Laptop',
@@ -231,19 +244,40 @@ export function formatFechaCorta(iso) {
   });
 }
 
-export function generarPreviewWhatsApp(subasta, minutos = 10) {
+export function generarPreviewWhatsApp(subasta, minutos = 10, plantilla = null) {
   const calc = calcularPujaMaxima(subasta);
-  const sniperLine =
-    subasta.estado === 'cargada_sniper'
-      ? '✅ Estado: YA cargada en Sniper'
-      : '⚠️ Estado: PENDIENTE de cargar en Sniper';
+  const template =
+    typeof plantilla === 'string' && plantilla.trim()
+      ? plantilla
+      : DEFAULT_TELEGRAM_TEMPLATE;
 
-  return (
-    `⏰ *SUBASTA POR TERMINAR (${minutos} min)*\n\n` +
-    `📦 *Artículo:* ${subasta.titulo || 'Subasta eBay'}\n` +
-    `💰 *Puja máxima:* ${formatUSD(Math.max(0, calc.pujaMaxima))}\n` +
-    `📊 *Cálculo:* Venta ${formatUSD(calc.precioVenta)} − (USA ${formatUSD(calc.envioUsa)} + Vzla ${formatUSD(calc.envioVzla)} + Extras ${formatUSD(calc.extras)} + Gan. ${formatUSD(calc.ganancia)})\n` +
-    `${sniperLine}\n\n` +
-    `🔗 *Link:* ${subasta.url || 'https://www.ebay.com/itm/...'}`
-  );
+  const estadoSniper =
+    subasta.estado === 'cargada_sniper'
+      ? '✅ *Estado:* YA cargada en Sniper'
+      : '⚠️ *Estado:* PENDIENTE de cargar en Sniper';
+
+  const notaLine = subasta.notas ? `📝 *Nota:* ${subasta.notas}` : '';
+
+  const replacements = {
+    '{minutos}': String(Math.max(1, Math.round(toNumber(minutos) || 10))),
+    '{puja_maxima}': formatUSD(Math.max(0, calc.pujaMaxima)),
+    '{titulo}': subasta.titulo || 'Subasta eBay',
+    '{precio_venta}': formatUSD(calc.precioVenta),
+    '{envio_usa}': formatUSD(calc.envioUsa),
+    '{envio_vzla}': formatUSD(calc.envioVzla),
+    '{extras}': formatUSD(calc.extras),
+    '{ganancia}': formatUSD(calc.ganancia),
+    '{estado_sniper}': estadoSniper,
+    '{nota}': notaLine,
+    '{link}': subasta.url || 'https://www.ebay.com/itm/...',
+  };
+
+  let out = template;
+  for (const [token, value] of Object.entries(replacements)) {
+    out = out.split(token).join(value);
+  }
+
+  return out
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
