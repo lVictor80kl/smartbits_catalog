@@ -3,7 +3,7 @@ import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
 import { 
   Laptop, LayoutDashboard, PlusCircle, LogOut, CloudLightning, 
   Package, Wrench, DollarSign, Menu, X, ExternalLink, Truck, ShoppingBag,
-  Sun, Moon
+  Sun, Moon, Gavel
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -120,11 +120,12 @@ export default function AdminLayout() {
   }, [location.pathname]);
 
   const navItems = [
-    { path: '/admin', label: 'Inventario', icon: LayoutDashboard },
-    { path: '/admin/components', label: 'Componentes', icon: Package },
-    { path: '/admin/compras-ebay', label: 'Compras y Logística', icon: ShoppingBag, badge: pendientesEbay },
-    { path: '/admin/service', label: 'Servicio Técnico', icon: Wrench },
-    { path: '/admin/finanzas', label: 'Finanzas', icon: DollarSign },
+    { path: '/admin', label: 'Inventario', shortLabel: 'Inventario', icon: LayoutDashboard },
+    { path: '/admin/components', label: 'Componentes', shortLabel: 'Comp.', icon: Package },
+    { path: '/admin/compras-ebay', label: 'Compras y Logística', shortLabel: 'Compras', icon: ShoppingBag, badge: pendientesEbay },
+    { path: '/admin/subastas', label: 'Subastas eBay', shortLabel: 'Subastas', icon: Gavel },
+    { path: '/admin/service', label: 'Servicio Técnico', shortLabel: 'Servicio', icon: Wrench },
+    { path: '/admin/finanzas', label: 'Finanzas', shortLabel: 'Finanzas', icon: DollarSign },
   ];
 
   const checkIsActive = (path) => {
@@ -345,7 +346,7 @@ export default function AdminLayout() {
               <div className={`p-1 rounded-lg ${isActive ? 'bg-brand-50 dark:bg-brand-950/60' : ''}`}>
                 <Icon className={`h-5 w-5 ${isActive ? 'text-brand-600 dark:text-brand-400' : 'text-gray-400 dark:text-gray-500'}`} />
               </div>
-              <span className="text-[10px] tracking-tight leading-none mt-0.5">{item.label}</span>
+              <span className="text-[10px] tracking-tight leading-none mt-0.5">{item.shortLabel || item.label}</span>
             </Link>
           );
         })}
