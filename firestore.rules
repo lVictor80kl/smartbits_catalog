@@ -78,9 +78,60 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
+    // Validadores básicos para el módulo de SUBASTAS EBAY
+    function isValidSubasta(data) {
+      return data.titulo is string && data.titulo.size() > 0 && data.titulo.size() <= 500
+        && data.url is string && data.url.size() > 0 && data.url.size() <= 2000
+        && data.fechaCierre is string && data.fechaCierre.size() > 0 && data.fechaCierre.size() <= 64
+        && data.estado in ['pendiente', 'cargada_sniper', 'ganada', 'perdida', 'descartada']
+        && (!('precioVenta' in data) || data.precioVenta is number)
+        && (!('envioUsa' in data) || data.envioUsa is number)
+        && (!('envioVzla' in data) || data.envioVzla is number)
+        && (!('extras' in data) || data.extras is number)
+        && (!('ganancia' in data) || data.ganancia is number)
+        && (!('pujaMaxima' in data) || data.pujaMaxima is number)
+        && (!('notas' in data) || data.notas == null || (data.notas is string && data.notas.size() <= 2000))
+        && (!('ebayItemId' in data) || data.ebayItemId == null || (data.ebayItemId is string && data.ebayItemId.size() <= 50))
+        && (!('alertasEnviadas' in data) || (data.alertasEnviadas is list && data.alertasEnviadas.size() <= 50));
+    }
+
+    function isValidSubastasConfig(data) {
+      return (!('minutosAlerta' in data) || (data.minutosAlerta is list && data.minutosAlerta.size() <= 20))
+        && (!('avisarSiCargadaSniper' in data) || data.avisarSiCargadaSniper is bool)
+        && (!('presets' in data) || (data.presets is map && data.presets.size() <= 20))
+        && (!('lastCleanupAt' in data) || data.lastCleanupAt == null || (data.lastCleanupAt is string && data.lastCleanupAt.size() <= 64));
+    }
+
+    function isValidSubastasStats(data) {
+      return (!('mes' in data) || (data.mes is string && data.mes.size() <= 20))
+        && (!('ganadas' in data) || (data.ganadas is number && data.ganadas >= 0))
+        && (!('perdidas' in data) || (data.perdidas is number && data.perdidas >= 0))
+        && (!('descartadas' in data) || (data.descartadas is number && data.descartadas >= 0))
+        && (!('vencidasLimpiadas' in data) || (data.vencidasLimpiadas is number && data.vencidasLimpiadas >= 0));
+    }
+
     // Colección de COMPRAS EBAY (Sincronización)
     match /compras_ebay/{document=**} {
       allow read, write: if isAdmin();
+    }
+
+    // Colecciones de SUBASTAS EBAY (Solo Admins)
+    match /subastas_ebay/{subastaId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidSubasta(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /subastas_config/{configId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidSubastasConfig(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /subastas_stats/{monthId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidSubastasStats(request.resource.data);
+      allow delete: if isAdmin();
     }
 
     // Denegar todo lo demás por defecto

@@ -16,6 +16,7 @@ import ServiceDeliveryNote from './pages/admin/ServiceDeliveryNote';
 import FinanzasDashboard from './pages/admin/finanzas/FinanzasDashboard';
 import TrackingsDashboard from './pages/admin/trackings/TrackingsDashboard';
 import ComprasEbay from './pages/admin/ebay/ComprasEbay';
+import SubastasEbay from './pages/admin/ebay/SubastasEbay';
 
 function App() {
   return (
@@ -47,6 +48,7 @@ function App() {
             <Route path="service" element={<ServiceDeliveryNote />} />
             <Route path="trackings" element={<Navigate to="/admin/compras-ebay" replace />} />
             <Route path="compras-ebay" element={<ComprasEbay />} />
+            <Route path="subastas" element={<SubastasEbay />} />
             <Route path="finanzas/*" element={<FinanzasDashboard />} />
           </Route>
         </Routes>

@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, LogOut, Package, Wrench, DollarSign,
-  ExternalLink, ShoppingBag, Sun, Moon, MoreVertical
+  ExternalLink, ShoppingBag, Sun, Moon, MoreVertical, Gavel
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -123,6 +123,7 @@ export default function AdminLayout() {
     { path: '/admin', label: 'Inventario', shortLabel: 'Inventario', icon: LayoutDashboard },
     { path: '/admin/components', label: 'Componentes', shortLabel: 'Piezas', icon: Package },
     { path: '/admin/compras-ebay', label: 'Compras y Logística', shortLabel: 'Compras', icon: ShoppingBag, badge: pendientesEbay },
+    { path: '/admin/subastas', label: 'Subastas eBay', shortLabel: 'Subastas', icon: Gavel },
     { path: '/admin/service', label: 'Servicio Técnico', shortLabel: 'Servicio', icon: Wrench },
     { path: '/admin/finanzas', label: 'Finanzas', shortLabel: 'Finanzas', icon: DollarSign },
   ];
@@ -138,6 +139,7 @@ export default function AdminLayout() {
     if (p.startsWith('/admin/components/edit/')) return 'Editar Componente';
     if (p.startsWith('/admin/components/delivery/')) return 'Nota de Entrega';
     if (p.startsWith('/admin/compras-ebay')) return 'Compras y Logística';
+    if (p.startsWith('/admin/subastas')) return 'Subastas eBay';
     if (p.startsWith('/admin/service')) return 'Servicio Técnico';
     if (p.startsWith('/admin/finanzas')) return 'Finanzas';
     return 'Admin Panel';
@@ -302,6 +304,7 @@ export default function AdminLayout() {
       </main>
 
       {/* Mobile Bottom Fixed Navigation Bar */}
+<<<<<<< HEAD
       <nav
         aria-label="Navegación principal"
         className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 dark:bg-gray-900/95 backdrop-blur-md border-t border-gray-200 dark:border-gray-800 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_20px_-6px_rgba(0,0,0,0.08)] dark:shadow-[0_-4px_20px_-6px_rgba(0,0,0,0.45)] transition-colors duration-200"
@@ -349,6 +352,29 @@ export default function AdminLayout() {
             );
           })}
         </div>
+=======
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white dark:bg-gray-900 border-t border-gray-200 dark:border-gray-800 flex justify-around items-center h-16 shadow-lg px-1 transition-colors duration-200">
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          const isActive = checkIsActive(item.path);
+          return (
+            <Link
+              key={item.path}
+              to={item.path}
+              className={`flex flex-col items-center justify-center flex-1 h-full py-1 text-center transition-colors ${
+                isActive
+                  ? 'text-brand-600 dark:text-brand-400 font-bold'
+                  : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 font-normal'
+              }`}
+            >
+              <div className={`p-1 rounded-lg ${isActive ? 'bg-brand-50 dark:bg-brand-950/60' : ''}`}>
+                <Icon className={`h-5 w-5 ${isActive ? 'text-brand-600 dark:text-brand-400' : 'text-gray-400 dark:text-gray-500'}`} />
+              </div>
+              <span className="text-[10px] tracking-tight leading-none mt-0.5">{item.shortLabel || item.label}</span>
+            </Link>
+          );
+        })}
+>>>>>>> 4efd806 (feat(subastas): modulo de subastas eBay con calculadora, Firestore, parser y alertas Telegram)
       </nav>
     </div>
   );
