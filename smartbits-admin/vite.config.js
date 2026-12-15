@@ -1,6 +1,9 @@
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
+import { parseEbayAuctionUrl } from './api/subastas/_ebayParser.js'
+import { sendAuctionNotification } from './api/subastas/_whatsapp.js'
+import { runSubastasAlertsCheck } from './api/subastas/_alertsEngine.js'
 
 function libertyProxyPlugin() {
   return {
@@ -268,14 +271,102 @@ function zoomProxyPlugin() {
   };
 }
 
-export default defineConfig({
-  plugins: [
-    react(),
-    tailwindcss(),
-    libertyProxyPlugin(),
-    zoomProxyPlugin(),
-  ],
-  server: {
-    port: 3000,
-  },
+function subastasProxyPlugin(env) {
+  return {
+    name: 'subastas-proxy-plugin',
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        if (!req.url.startsWith('/api/subastas/')) {
+          return next();
+        }
+
+        const mergedEnv = { ...process.env, ...env };
+
+        try {
+          const parsedUrl = new URL(req.url, 'http://localhost');
+          let jsonBody = {};
+
+          if (req.method === 'POST') {
+            const chunks = [];
+            for await (const chunk of req) chunks.push(chunk);
+            const rawBody = Buffer.concat(chunks).toString();
+            try {
+              jsonBody = JSON.parse(rawBody);
+            } catch (_) {}
+          }
+
+          if (parsedUrl.pathname === '/api/subastas/parse-ebay') {
+            const url = parsedUrl.searchParams.get('url') || jsonBody.url || '';
+            const result = await parseEbayAuctionUrl(url, mergedEnv);
+            res.statusCode = result.status || (result.success ? 200 : 400);
+            res.setHeader('Content-Type', 'application/json');
+            return res.end(JSON.stringify(result));
+          }
+
+          if (parsedUrl.pathname === '/api/subastas/test-whatsapp') {
+            const result = await sendAuctionNotification({
+              env: mergedEnv,
+              subasta: jsonBody.subasta || {
+                titulo: 'Laptop Dell Latitude 5420 i5 (Prueba)',
+                url: 'https://www.ebay.com/itm/123456789012',
+                precioVenta: 280,
+                envioUsa: 15,
+                envioVzla: 25,
+                extras: 15,
+                ganancia: 60,
+                estado: 'pendiente',
+                notas: 'Alerta de prueba desde Smartbits Admin',
+              },
+              minutosRestantes: jsonBody.minutos || 10,
+            });
+            res.statusCode = result.status || (result.success ? 200 : 400);
+            res.setHeader('Content-Type', 'application/json');
+            return res.end(JSON.stringify(result));
+          }
+
+          if (parsedUrl.pathname === '/api/subastas/check-alerts') {
+            const expectedSecret = (mergedEnv.CRON_SECRET || '').trim();
+            if (expectedSecret) {
+              const authHeader = req.headers.authorization || '';
+              const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+              const providedSecret =
+                req.headers['x-cron-secret'] || bearer || parsedUrl.searchParams.get('secret') || '';
+              if (providedSecret !== expectedSecret) {
+                res.statusCode = 401;
+                res.setHeader('Content-Type', 'application/json');
+                return res.end(JSON.stringify({ success: false, error: 'No autorizado (CRON_SECRET inválido).' }));
+              }
+            }
+            const summary = await runSubastasAlertsCheck(mergedEnv);
+            res.statusCode = 200;
+            res.setHeader('Content-Type', 'application/json');
+            return res.end(JSON.stringify({ success: true, timestamp: new Date().toISOString(), ...summary }));
+          }
+
+          return next();
+        } catch (err) {
+          console.error('[Subastas Proxy Error]:', err);
+          res.statusCode = 502;
+          res.setHeader('Content-Type', 'application/json');
+          return res.end(JSON.stringify({ success: false, error: err.message }));
+        }
+      });
+    },
+  };
+}
+
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), '');
+  return {
+    plugins: [
+      react(),
+      tailwindcss(),
+      libertyProxyPlugin(),
+      zoomProxyPlugin(),
+      subastasProxyPlugin(env),
+    ],
+    server: {
+      port: 3000,
+    },
+  };
 })
