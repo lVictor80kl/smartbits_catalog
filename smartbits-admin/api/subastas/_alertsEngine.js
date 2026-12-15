@@ -1,7 +1,8 @@
 // smartbits-admin/api/subastas/_alertsEngine.js
 // Motor de revisión de subastas y envío de alertas WhatsApp + limpieza automática de BD
 
-import admin from 'firebase-admin';
+import { initializeApp, getApps, cert } from 'firebase-admin/app';
+import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { sendAuctionNotification } from './_whatsapp.js';
 
 const COL_SUBASTAS = 'subastas_ebay';
@@ -33,18 +34,18 @@ function parseServiceAccount(raw) {
 }
 
 function getAdminDb(env = process.env) {
-  if (!admin.apps.length) {
+  if (!getApps().length) {
     const sa = parseServiceAccount(env.FIREBASE_SERVICE_ACCOUNT);
     if (!sa) {
       throw new Error(
         'Falta la variable FIREBASE_SERVICE_ACCOUNT (JSON o Base64 de la cuenta de servicio de Firebase).'
       );
     }
-    admin.initializeApp({
-      credential: admin.credential.cert(sa),
+    initializeApp({
+      credential: cert(sa),
     });
   }
-  return admin.firestore();
+  return getFirestore();
 }
 
 function getMonthKey(date = new Date()) {
@@ -133,7 +134,7 @@ export async function runSubastasAlertsCheck(env = process.env) {
     if (notifyResult.success) {
       const keysToMark = triggeredThresholds.map((t) => `m_${t}`);
       await docSnap.ref.update({
-        alertasEnviadas: admin.firestore.FieldValue.arrayUnion(...keysToMark),
+        alertasEnviadas: FieldValue.arrayUnion(...keysToMark),
         ultimaAlertaAt: new Date(nowMs).toISOString(),
       });
       summary.sent++;
@@ -193,8 +194,8 @@ export async function runSubastasAlertsCheck(env = process.env) {
         db.collection(COL_STATS).doc(monthKey),
         {
           mes: monthKey,
-          vencidasLimpiadas: admin.firestore.FieldValue.increment(vencidasCount),
-          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+          vencidasLimpiadas: FieldValue.increment(vencidasCount),
+          updatedAt: FieldValue.serverTimestamp(),
         },
         { merge: true }
       );
