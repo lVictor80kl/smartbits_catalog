@@ -304,7 +304,6 @@ export default function AdminLayout() {
       </main>
 
       {/* Mobile Bottom Fixed Navigation Bar */}
-<<<<<<< HEAD
       <nav
         aria-label="Navegación principal"
         className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 dark:bg-gray-900/95 backdrop-blur-md border-t border-gray-200 dark:border-gray-800 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_20px_-6px_rgba(0,0,0,0.08)] dark:shadow-[0_-4px_20px_-6px_rgba(0,0,0,0.45)] transition-colors duration-200"
@@ -326,7 +325,7 @@ export default function AdminLayout() {
               >
                 <div
                   className={`relative px-3 py-1 rounded-full transition-colors ${
-                    isActive ? 'bg-brand-50 dark:bg-brand-950/70' : ''
+                    isActive ? 'bg-teal-50 dark:bg-teal-950/80' : ''
                   }`}
                 >
                   <Icon
@@ -346,35 +345,12 @@ export default function AdminLayout() {
                   )}
                 </div>
                 <span className="text-[11px] tracking-tight leading-tight mt-0.5 truncate max-w-full">
-                  {item.shortLabel}
+                  {item.shortLabel || item.label}
                 </span>
               </Link>
             );
           })}
         </div>
-=======
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white dark:bg-gray-900 border-t border-gray-200 dark:border-gray-800 flex justify-around items-center h-16 shadow-lg px-1 transition-colors duration-200">
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const isActive = checkIsActive(item.path);
-          return (
-            <Link
-              key={item.path}
-              to={item.path}
-              className={`flex flex-col items-center justify-center flex-1 h-full py-1 text-center transition-colors ${
-                isActive
-                  ? 'text-brand-600 dark:text-brand-400 font-bold'
-                  : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 font-normal'
-              }`}
-            >
-              <div className={`p-1 rounded-lg ${isActive ? 'bg-brand-50 dark:bg-brand-950/60' : ''}`}>
-                <Icon className={`h-5 w-5 ${isActive ? 'text-brand-600 dark:text-brand-400' : 'text-gray-400 dark:text-gray-500'}`} />
-              </div>
-              <span className="text-[10px] tracking-tight leading-none mt-0.5">{item.shortLabel || item.label}</span>
-            </Link>
-          );
-        })}
->>>>>>> 4efd806 (feat(subastas): modulo de subastas eBay con calculadora, Firestore, parser y alertas Telegram)
       </nav>
     </div>
   );
