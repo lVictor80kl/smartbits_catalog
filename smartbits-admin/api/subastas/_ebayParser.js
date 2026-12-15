@@ -317,8 +317,8 @@ export async function parseEbayAuctionUrl(rawUrl, env = process.env) {
   }
 
   // 1) Ruta oficial (eBay Buy Browse API) si hay credenciales configuradas
-  const clientId = (env?.EBAY_CLIENT_ID || '').trim();
-  const clientSecret = (env?.EBAY_CLIENT_SECRET || '').trim();
+  const clientId = (env?.EBAY_CLIENT_ID || env?.AppID || env?.EBAY_APP_ID || '').trim();
+  const clientSecret = (env?.EBAY_CLIENT_SECRET || env?.CertID || env?.EBAY_CERT_ID || '').trim();
 
   if (itemId && clientId && clientSecret) {
     try {
