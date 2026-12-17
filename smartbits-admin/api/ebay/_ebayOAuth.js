@@ -20,8 +20,8 @@ const EBAY_TRADING_URL = 'https://api.ebay.com/ws/api.dll';
 const EBAY_OAUTH_SCOPE = 'https://api.ebay.com/oauth/api_scope';
 
 function getEbayOAuthCredentials(env = process.env) {
-  const clientId = (env.EBAY_CLIENT_ID || '').trim();
-  const clientSecret = (env.EBAY_CLIENT_SECRET || '').trim();
+  const clientId = (env.EBAY_CLIENT_ID || env.EBAY_APP_ID || env.AppID || '').trim();
+  const clientSecret = (env.EBAY_CLIENT_SECRET || env.EBAY_CERT_ID || env.CertID || '').trim();
   const ruName = (env.EBAY_RU_NAME || '').trim();
 
   if (!clientId || !clientSecret) {
