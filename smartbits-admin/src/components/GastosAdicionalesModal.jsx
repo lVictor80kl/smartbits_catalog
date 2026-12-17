@@ -23,6 +23,9 @@ const TIPOS = [
   { key: 'extra', label: 'Gasto Extra', icon: PackagePlus },
 ];
 
+const ESTADOS_ACTIVOS = ['Disponible', 'Coming soon'];
+const esEquipoActivo = (it) => ESTADOS_ACTIVOS.includes(it?.disponibilidad);
+
 const generarId = () => `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
 export default function GastosAdicionalesModal({
@@ -49,7 +52,7 @@ export default function GastosAdicionalesModal({
     }
   }, [isBulk, propItem]);
 
-  const { todasCuentas, cuentasBS = [], cuentasUSD = [], tasaCambio, loading: loadingCuentas } = useCuentasCaja();
+  const { todasCuentas, cuentasBS = [], cuentasUSD = [], tasaCambio, tasas, loading: loadingCuentas } = useCuentasCaja();
 
   const [tipo, setTipo] = useState('envio');
   const [modoDistribucion, setModoDistribucion] = useState('dividir'); // 'dividir' | 'fijo'
@@ -62,6 +65,34 @@ export default function GastosAdicionalesModal({
   const [lastAddedId, setLastAddedId] = useState(null);
   const feedbackTimerRef = useRef(null);
   const scrollBodyRef = useRef(null);
+  const zoomPrefilledRef = useRef(false);
+
+  // Prellenado automático en Bs (zoom_costo_bcv_usd × tasa BCV $) cuando se abre para registrar Envío Zoom
+  useEffect(() => {
+    if (zoomPrefilledRef.current || isBulk || !currentItem || tipo !== 'envio') return;
+    const costoZoomBcv = Number(currentItem.zoom_costo_bcv_usd || 0);
+    const tasaBcvUsd = Number(tasas?.bcv_usd || 0);
+    if (costoZoomBcv <= 0 || tasaBcvUsd <= 0) return;
+
+    const existentes = getGastosExtraItems(currentItem);
+    const yaTieneEnvio = existentes.some(g => g.tipo === 'envio');
+    if (yaTieneEnvio) return;
+
+    const montoBs = (Math.round(costoZoomBcv * tasaBcvUsd * 100) / 100).toFixed(2);
+    zoomPrefilledRef.current = true;
+    setForm(prev => {
+      if (prev.monto) return prev;
+      const cuentaActual = todasCuentas.find(c => c.key === prev.cuenta_key);
+      const nextCuenta = (cuentaActual?.moneda === 'BS' || cuentasBS.length === 0)
+        ? prev.cuenta_key
+        : cuentasBS[0].key;
+      return {
+        ...prev,
+        monto: montoBs,
+        cuenta_key: nextCuenta,
+      };
+    });
+  }, [isBulk, currentItem, tipo, tasas?.bcv_usd, cuentasBS, todasCuentas]);
 
   useEffect(() => {
     return () => {
@@ -102,6 +133,8 @@ export default function GastosAdicionalesModal({
   const costoBaseConComision = currentItem ? getCostoBaseConComision(currentItem) : 0;
   const precioVenta = currentItem ? (Number(currentItem.precio) || 0) : 0;
   const previewUsdIndividual = esBs ? (montoNum > 0 && tasaUsada > 0 ? montoNum / tasaUsada : 0) : montoNum;
+  const itemIndividualVendido = Boolean(!isBulk && currentItem && !esEquipoActivo(currentItem));
+  const cantidadVendidosLote = isBulk ? itemsList.filter(it => !esEquipoActivo(it)).length : 0;
 
   // Cálculos para modo Bulk (Lote)
   let montoOriginalTotal = 0;
@@ -176,31 +209,60 @@ export default function GastosAdicionalesModal({
 
       const batch = writeBatch(db);
       let movRefId = null;
+      let gastoOpRefId = null;
+      const estaActivo = esEquipoActivo(currentItem);
 
       if (!yaRegistradoEnCaja) {
-        const movRef = doc(collection(db, 'compras_inventario'));
-        movRefId = movRef.id;
-
         const isComponent = (currentItem?._collectionName || collectionName) === 'componentes';
 
-        batch.set(movRef, {
-          categoria: tipo === 'envio' ? 'envio' : 'gasto_extra',
-          concepto: `${tipoLabel} (${form.descripcion.trim()}) — ${nombreEquipo}`,
-          ...(isComponent ? {
-            componente_id: currentItem.id,
-            componente_nombre: currentItem.nombre || '',
-          } : {
-            laptop_id: currentItem.id,
-            laptop_modelo: currentItem.modelo || '',
-          }),
-          movimiento_gasto_id: gastoId,
-          monto: montoUsd,
-          monto_original: montoNum,
-          moneda_original: esBs ? 'BS' : 'USD',
-          tasa_cambio: tasaUsada,
-          metodo_pago: form.cuenta_key,
-          fecha: serverTimestamp(),
-        });
+        if (estaActivo) {
+          const movRef = doc(collection(db, 'compras_inventario'));
+          movRefId = movRef.id;
+
+          batch.set(movRef, {
+            categoria: tipo === 'envio' ? 'envio' : 'gasto_extra',
+            concepto: `${tipoLabel} (${form.descripcion.trim()}) — ${nombreEquipo}`,
+            ...(isComponent ? {
+              componente_id: currentItem.id,
+              componente_nombre: currentItem.nombre || '',
+            } : {
+              laptop_id: currentItem.id,
+              laptop_modelo: currentItem.modelo || '',
+            }),
+            movimiento_gasto_id: gastoId,
+            monto: montoUsd,
+            monto_original: montoNum,
+            moneda_original: esBs ? 'BS' : 'USD',
+            tasa_cambio: tasaUsada,
+            metodo_pago: form.cuenta_key,
+            fecha: serverTimestamp(),
+          });
+        } else {
+          // Equipo ya vendido ("No disponible"): al salir de caja no entra a inventario activo,
+          // por lo que se registra como gasto operativo postventa (50/50 en patrimonio y visible en Movimientos + Inteligencia de Ventas).
+          const gastoOpRef = doc(collection(db, 'gastos_operativos'));
+          gastoOpRefId = gastoOpRef.id;
+
+          batch.set(gastoOpRef, {
+            categoria: 'postventa',
+            concepto: `Postventa — ${tipoLabel} (${form.descripcion.trim()}) — ${nombreEquipo}`,
+            ...(isComponent ? {
+              componente_id: currentItem.id,
+              componente_nombre: currentItem.nombre || '',
+            } : {
+              laptop_id: currentItem.id,
+              laptop_modelo: currentItem.modelo || '',
+            }),
+            movimiento_gasto_id: gastoId,
+            origen: 'gastos_adicionales_postventa',
+            monto: montoUsd,
+            monto_original: montoNum,
+            moneda_original: esBs ? 'BS' : 'USD',
+            tasa_cambio: esBs ? tasaUsada : 1,
+            metodo_pago: form.cuenta_key,
+            fecha: serverTimestamp(),
+          });
+        }
 
         batch.update(doc(db, 'caja', 'saldos'), {
           [form.cuenta_key]: increment(-montoNum),
@@ -213,13 +275,13 @@ export default function GastosAdicionalesModal({
             tasaUsada,
             tasaGlobal: tasaCambio,
             direccion: 'salida',
-            concepto: `Spread ${tipoLabel} (${form.descripcion.trim()}) — ${nombreEquipo}`,
-            origen: 'gastos_adicionales',
-            referenciaId: movRefId,
+            concepto: `Spread ${estaActivo ? '' : 'Postventa '}${tipoLabel} (${form.descripcion.trim()}) — ${nombreEquipo}`,
+            origen: estaActivo ? 'gastos_adicionales' : 'gastos_adicionales_postventa',
+            referenciaId: movRefId || gastoOpRefId,
             batch,
           });
         }
-      } else if (['Disponible', 'Coming soon'].includes(currentItem?.disponibilidad)) {
+      } else if (estaActivo) {
         // Si se capitaliza un gasto marcado como "Stock / Ya en caja" sobre inventario activo,
         // Activos sube en montoUsd y se registra contrapartida 50/50 para conservar el cuadre $0.00.
         await registrarAjustePatrimonio({
@@ -235,6 +297,8 @@ export default function GastosAdicionalesModal({
       const nuevoGasto = {
         id: gastoId,
         movimiento_id: movRefId,
+        gasto_operativo_id: gastoOpRefId,
+        es_postventa: Boolean(!yaRegistradoEnCaja && !estaActivo),
         tipo,
         descripcion: form.descripcion.trim(),
         cuenta_key: yaRegistradoEnCaja ? 'stock' : form.cuenta_key,
@@ -297,37 +361,67 @@ export default function GastosAdicionalesModal({
         for (const it of chunk) {
           const gastoId = generarId();
           let movRefId = null;
+          let gastoOpRefId = null;
           const itemCol = it._collectionName || collectionName;
           const isComp = itemCol === 'componentes';
+          const itemActivo = esEquipoActivo(it);
 
           if (!yaRegistradoEnCaja) {
-            const movRef = doc(collection(db, 'compras_inventario'));
-            movRefId = movRef.id;
             const nombreEquipo = it.nombre || `${it.marca || ''} ${it.modelo || ''}`.trim() || 'Sin nombre';
 
-            batch.set(movRef, {
-              categoria: tipo === 'envio' ? 'envio' : 'gasto_extra',
-              concepto: `${tipoLabel} (${form.descripcion.trim()}) — ${nombreEquipo}`,
-              ...(isComp ? {
-                componente_id: it.id,
-                componente_nombre: it.nombre || '',
-              } : {
-                laptop_id: it.id,
-                laptop_modelo: it.modelo || '',
-              }),
-              movimiento_gasto_id: gastoId,
-              monto: montoUsdPorItem,
-              monto_original: montoOriginalPorItem,
-              moneda_original: esBs ? 'BS' : 'USD',
-              tasa_cambio: tasaUsada,
-              metodo_pago: form.cuenta_key,
-              fecha: serverTimestamp(),
-            });
+            if (itemActivo) {
+              const movRef = doc(collection(db, 'compras_inventario'));
+              movRefId = movRef.id;
+
+              batch.set(movRef, {
+                categoria: tipo === 'envio' ? 'envio' : 'gasto_extra',
+                concepto: `${tipoLabel} (${form.descripcion.trim()}) — ${nombreEquipo}`,
+                ...(isComp ? {
+                  componente_id: it.id,
+                  componente_nombre: it.nombre || '',
+                } : {
+                  laptop_id: it.id,
+                  laptop_modelo: it.modelo || '',
+                }),
+                movimiento_gasto_id: gastoId,
+                monto: montoUsdPorItem,
+                monto_original: montoOriginalPorItem,
+                moneda_original: esBs ? 'BS' : 'USD',
+                tasa_cambio: tasaUsada,
+                metodo_pago: form.cuenta_key,
+                fecha: serverTimestamp(),
+              });
+            } else {
+              const gastoOpRef = doc(collection(db, 'gastos_operativos'));
+              gastoOpRefId = gastoOpRef.id;
+
+              batch.set(gastoOpRef, {
+                categoria: 'postventa',
+                concepto: `Postventa — ${tipoLabel} (${form.descripcion.trim()}) — ${nombreEquipo}`,
+                ...(isComp ? {
+                  componente_id: it.id,
+                  componente_nombre: it.nombre || '',
+                } : {
+                  laptop_id: it.id,
+                  laptop_modelo: it.modelo || '',
+                }),
+                movimiento_gasto_id: gastoId,
+                origen: 'gastos_adicionales_lote_postventa',
+                monto: montoUsdPorItem,
+                monto_original: montoOriginalPorItem,
+                moneda_original: esBs ? 'BS' : 'USD',
+                tasa_cambio: esBs ? tasaUsada : 1,
+                metodo_pago: form.cuenta_key,
+                fecha: serverTimestamp(),
+              });
+            }
           }
 
           const nuevoGasto = {
             id: gastoId,
             movimiento_id: movRefId,
+            gasto_operativo_id: gastoOpRefId,
+            es_postventa: Boolean(!yaRegistradoEnCaja && !itemActivo),
             tipo,
             descripcion: form.descripcion.trim(),
             cuenta_key: yaRegistradoEnCaja ? 'stock' : form.cuenta_key,
@@ -415,6 +509,8 @@ export default function GastosAdicionalesModal({
     setDeletingId(gasto.id);
     try {
       const batch = writeBatch(db);
+      const estaActivo = esEquipoActivo(currentItem);
+      const nombreEquipo = currentItem?.nombre || `${currentItem?.marca || ''} ${currentItem?.modelo || ''}`.trim();
 
       if (!gasto.ya_registrado_en_caja && gasto.cuenta_key && gasto.cuenta_key !== 'stock') {
         batch.update(doc(db, 'caja', 'saldos'), {
@@ -433,7 +529,19 @@ export default function GastosAdicionalesModal({
             batch,
           });
         }
-      } else if (gasto.ya_registrado_en_caja && ['Disponible', 'Coming soon'].includes(currentItem?.disponibilidad)) {
+        // Si el equipo ya fue vendido y este gasto NO era un gasto_operativo (era un gasto previo a la venta en compras_inventario),
+        // el dinero regresa a caja (+Activos) sin modificar la ganancia ya registrada, así que registramos contrapartida 50/50.
+        if (!estaActivo && !gasto.gasto_operativo_id && Number(gasto.monto_usd) > 0) {
+          await registrarAjustePatrimonio({
+            diferenciaUsd: Number(gasto.monto_usd),
+            tipo: 'reversion_gasto_vendido',
+            concepto: `Reversión gasto en equipo ya vendido (${gasto.descripcion}) — ${nombreEquipo}`,
+            origen: 'eliminar_gasto_adicional',
+            referenciaId: gasto.id,
+            batch,
+          });
+        }
+      } else if (gasto.ya_registrado_en_caja && estaActivo) {
         await registrarAjustePatrimonio({
           diferenciaUsd: -(Number(gasto.monto_usd) || 0),
           tipo: 'reversion_capitalizacion_stock',
@@ -444,6 +552,9 @@ export default function GastosAdicionalesModal({
         });
       }
 
+      if (gasto.gasto_operativo_id) {
+        batch.delete(doc(db, 'gastos_operativos', gasto.gasto_operativo_id));
+      }
       if (gasto.movimiento_id) {
         batch.delete(doc(db, 'compras_inventario', gasto.movimiento_id));
       }
@@ -526,6 +637,22 @@ export default function GastosAdicionalesModal({
         )}
 
         <div ref={scrollBodyRef} className="overflow-y-auto p-6 pt-4 space-y-5">
+
+          {(itemIndividualVendido || cantidadVendidosLote > 0) && (
+            <div className="bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 rounded-xl p-3.5 flex items-start gap-2.5">
+              <AlertTriangle className="w-5 h-5 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
+              <div className="text-xs text-blue-900 dark:text-blue-200 leading-relaxed">
+                <p className="font-bold text-blue-950 dark:text-blue-100">
+                  {isBulk
+                    ? `${cantidadVendidosLote} de ${itemsList.length} equipos ya están vendidos (No disponible)`
+                    : 'Equipo ya vendido — Registro automático como Gasto Postventa'}
+                </p>
+                <p className="mt-0.5">
+                  Cualquier gasto con salida de caja sobre equipos vendidos se registrará automáticamente como <strong>Gasto Operativo Postventa</strong> en el historial de movimientos (descontando 50/50 del patrimonio y reflejándose en el margen real del equipo) para mantener la conciliación en <strong>$0.00</strong>.
+                </p>
+              </div>
+            </div>
+          )}
 
           {avisoEnvioPendiente && (
             <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 rounded-xl p-3.5 flex items-start justify-between gap-3">

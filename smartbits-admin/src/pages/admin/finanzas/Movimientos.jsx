@@ -19,7 +19,7 @@ import {
   Loader2, Filter, AlertCircle, CheckCircle, Calendar, RefreshCw, X, Save, Lock,
   SlidersHorizontal, Settings2, Fuel
 } from 'lucide-react';
-import { esPeriodoCerrado, registrarSpreadBs } from '../../../utils/capitalSocios';
+import { esPeriodoCerrado, registrarSpreadBs, registrarAjustePatrimonio } from '../../../utils/capitalSocios';
 import { useCierresMensuales } from '../../../utils/useReporteMensualVivo';
 import { useCategoriasGastos } from '../../../utils/useCategoriasGastos';
 import ResponsiveSheet from '../../../components/ui/ResponsiveSheet';
@@ -101,8 +101,9 @@ export default function Movimientos() {
   const [ingresos, setIngresos] = useState([]);
   const [loadingData, setLoadingData] = useState(true);
 
-  // Ajustes manuales de caja (auditoría) para mostrar como movimientos
+  // Ajustes manuales de caja (auditoría) y ajustes patrimoniales para mostrar como movimientos
   const [ajustesCaja, setAjustesCaja] = useState([]);
+  const [ajustesPatrimonio, setAjustesPatrimonio] = useState([]);
   const aperturaCreadaRef = useRef(false);
   const aperturasIntentosRef = useRef(0);
 
@@ -336,6 +337,24 @@ export default function Movimientos() {
       setAportesSocios(snap.docs.map(d => ({ id: d.id, coleccion: 'aportes_socios', tipo_mov: 'aporte_capital', ...d.data() })));
     });
 
+    // 6b. Ajustes patrimoniales / conciliación (excluye revaluaciones automáticas de tasa y spreads menores)
+    const TIPOS_AJUSTE_VISIBLE = new Set([
+      'ajuste_conciliacion_spread',
+      'reversion_gasto_vendido',
+      'capitalizacion_gasto_stock',
+      'reversion_capitalizacion_stock',
+      'conciliacion_inicial_v3',
+      'ajuste_patrimonio',
+    ]);
+    const qReval = query(collection(db, 'revaluaciones_cambiarias'), where('fecha', '>=', fechaCorte), orderBy('fecha', 'desc'));
+    const unsubReval = onSnapshot(qReval, snap => {
+      setAjustesPatrimonio(
+        snap.docs
+          .map(d => ({ id: d.id, coleccion: 'revaluaciones_cambiarias', tipo_mov: 'ajuste_patrimonio', ...d.data() }))
+          .filter(d => TIPOS_AJUSTE_VISIBLE.has(d.tipo))
+      );
+    });
+
     // 7. Ingresos por Ventas post-corte
     const qIng = query(collection(db, 'historico_ingresos'), where('fecha', '>=', fechaCorte), orderBy('fecha', 'desc'));
     const unsubIng = onSnapshot(qIng, async (snap) => {
@@ -420,6 +439,7 @@ export default function Movimientos() {
       unsubReemb();
       unsubComp();
       unsubAportes();
+      unsubReval();
       unsubIng();
     };
   }, [corte]);
@@ -717,6 +737,32 @@ export default function Movimientos() {
           await compensarSpreadBorrado(item, 'entrada');
         }
         await deleteDoc(doc(db, 'gastos_operativos', item.id));
+
+        // Si era un gasto postventa vinculado desde GastosAdicionalesModal, sincronizar la ficha del equipo
+        if (item.movimiento_gasto_id && (item.laptop_id || item.componente_id)) {
+          try {
+            const colName = item.componente_id ? 'componentes' : 'laptops';
+            const eqId = item.componente_id || item.laptop_id;
+            const eqRef = doc(db, colName, eqId);
+            const eqSnap = await getDoc(eqRef);
+            if (eqSnap.exists()) {
+              const eqData = eqSnap.data();
+              const restantes = (Array.isArray(eqData.gastos_extra) ? eqData.gastos_extra : [])
+                .filter(g => g.gasto_operativo_id !== item.id && g.id !== item.movimiento_gasto_id);
+              const totalExtraNuevo = restantes.reduce((acc, g) => acc + (Number(g.monto_usd) || 0), 0);
+              const nuevoCostoTotal = getCostoBaseConComision(eqData) + totalExtraNuevo + getLegadosExtrasUsd(eqData);
+              await updateDoc(eqRef, {
+                gastos_extra: restantes,
+                gastos_extra_total_usd: totalExtraNuevo,
+                costo_total: Math.round(nuevoCostoTotal * 100) / 100,
+                ganancia_estimada: Math.round(((Number(eqData.precio) || 0) - nuevoCostoTotal) * 100) / 100,
+                ...(item.componente_id ? { updated_at: serverTimestamp() } : { updated_at_laptop: serverTimestamp() }),
+              });
+            }
+          } catch (syncErr) {
+            console.error('Error sincronizando equipo tras borrar gasto postventa:', syncErr);
+          }
+        }
       } else if (item.tipo_mov === 'retiro') {
         const cuenta = item.cuenta_salida || item.metodo_pago;
         if (cuenta && (item.monto || item.monto_original)) {
@@ -795,6 +841,17 @@ export default function Movimientos() {
                 ganancia_estimada: Math.round(((Number(lapData.precio) || 0) - nuevoCostoTotal) * 100) / 100,
                 updated_at_laptop: serverTimestamp(),
               });
+              // Si la laptop ya fue vendida, el dinero volvió a caja sin afectar inventario activo ni ventas:
+              // compensar 50/50 en patrimonio para mantener la conciliación en $0.00.
+              if (!['Disponible', 'Coming soon'].includes(lapData.disponibilidad) && Number(item.monto) > 0) {
+                await registrarAjustePatrimonio({
+                  diferenciaUsd: Number(item.monto),
+                  tipo: 'reversion_gasto_vendido',
+                  concepto: `Reversión gasto en equipo ya vendido: ${item.concepto || lapData.modelo || ''}`,
+                  origen: 'eliminar_compra_inventario',
+                  referenciaId: item.id,
+                });
+              }
             }
           } catch (syncErr) {
             console.error('Error sincronizando laptop tras borrado:', syncErr);
@@ -816,6 +873,15 @@ export default function Movimientos() {
                 ganancia_estimada: Math.round(((Number(compData.precio) || 0) - nuevoCostoTotal) * 100) / 100,
                 updated_at: serverTimestamp(),
               });
+              if (!['Disponible', 'Coming soon'].includes(compData.disponibilidad) && Number(item.monto) > 0) {
+                await registrarAjustePatrimonio({
+                  diferenciaUsd: Number(item.monto),
+                  tipo: 'reversion_gasto_vendido',
+                  concepto: `Reversión gasto en componente ya vendido: ${item.concepto || compData.nombre || ''}`,
+                  origen: 'eliminar_compra_inventario',
+                  referenciaId: item.id,
+                });
+              }
             }
           } catch (syncErr) {
             console.error('Error sincronizando componente tras borrado:', syncErr);
@@ -914,7 +980,8 @@ export default function Movimientos() {
 
   const todosMovimientos = [
     ...movimientosBase,
-    ...ajustesComoMovimiento
+    ...ajustesComoMovimiento,
+    ...ajustesPatrimonio
   ].filter(m => {
     if (filtroTipo === 'gasto_op' && m.tipo_mov !== 'gasto_op') return false;
     if (filtroTipo === 'compra_inventario' && m.tipo_mov !== 'compra_inventario') return false;
@@ -924,6 +991,7 @@ export default function Movimientos() {
     if (filtroTipo === 'transferencia' && m.tipo_mov !== 'transferencia') return false;
     if (filtroTipo === 'reembolso' && m.tipo_mov !== 'reembolso') return false;
     if (filtroTipo === 'venta' && m.tipo_mov !== 'venta') return false;
+    if (filtroTipo === 'ajuste_patrimonio' && m.tipo_mov !== 'ajuste_patrimonio') return false;
 
     if (filtroCuenta !== 'todas' && !movimientoInvolucraCuenta(m, filtroCuenta)) return false;
 
@@ -1578,6 +1646,7 @@ export default function Movimientos() {
                 <option value="retiro_victor">Retiros Víctor</option>
                 <option value="aporte_capital">Aportes de Capital</option>
                 <option value="transferencia">Transferencias Internas</option>
+                <option value="ajuste_patrimonio">Ajustes / Conciliación</option>
               </select>
             </div>
           </div>
@@ -1668,7 +1737,9 @@ export default function Movimientos() {
                     ? `${getCuentaLabel(item.cuenta_origen)} → ${getCuentaLabel(item.cuenta_destino)}`
                     : item.tipo_mov === 'ajuste'
                       ? getCuentaLabel(item.cuenta_key)
-                      : getCuentaLabel(item.metodo_pago || item.cuenta_salida || item.cuenta_destino || 'N/A');
+                      : item.tipo_mov === 'ajuste_patrimonio'
+                        ? 'Patrimonio 50/50 (sin tocar caja)'
+                        : getCuentaLabel(item.metodo_pago || item.cuenta_salida || item.cuenta_destino || 'N/A');
                   const saldoFila = filtroCuenta !== 'todas' ? saldoRastreo?.porMovimiento?.[item.id] : undefined;
                   const bloqueado = esPeriodoCerrado(item.fecha, periodosCerradosSet);
 
@@ -1730,10 +1801,15 @@ export default function Movimientos() {
                               Ajuste manual
                             </span>
                           )}
+                          {item.tipo_mov === 'ajuste_patrimonio' && (
+                            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-violet-100 text-violet-800">
+                              Ajuste Contable
+                            </span>
+                          )}
                           <span className="text-[11px] text-slate-400 font-medium">{fechaStr}</span>
                         </div>
 
-                        {item.tipo_mov !== 'ajuste' && (
+                        {item.tipo_mov !== 'ajuste' && item.tipo_mov !== 'ajuste_patrimonio' && (
                           bloqueado ? (
                             <span
                               className="w-8 h-8 inline-flex items-center justify-center text-slate-300 dark:text-gray-600 shrink-0"
@@ -1842,6 +1918,11 @@ export default function Movimientos() {
                                 {fmtMontoMoneda(monedaFiltro, toNum(item.saldo_anterior))} → {fmtMontoMoneda(monedaFiltro, toNum(item.saldo_nuevo))}
                               </div>
                             </div>
+                          )}
+                          {item.tipo_mov === 'ajuste_patrimonio' && (
+                            <span className={toNum(item.diferencia_usd) >= 0 ? 'text-emerald-600' : 'text-red-600'}>
+                              {toNum(item.diferencia_usd) >= 0 ? '+' : '-'}${Math.abs(toNum(item.diferencia_usd)).toFixed(2)}
+                            </span>
                           )}
                         </div>
 
@@ -1957,6 +2038,11 @@ export default function Movimientos() {
                             Ajuste manual
                           </span>
                         )}
+                        {item.tipo_mov === 'ajuste_patrimonio' && (
+                          <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-violet-100 text-violet-800">
+                            Ajuste Contable
+                          </span>
+                        )}
                       </td>
 
                       <td className="px-4 py-3 font-semibold text-slate-800">
@@ -1973,6 +2059,8 @@ export default function Movimientos() {
                           ? `${getCuentaLabel(item.cuenta_origen)} → ${getCuentaLabel(item.cuenta_destino)}`
                           : item.tipo_mov === 'ajuste'
                           ? getCuentaLabel(item.cuenta_key)
+                          : item.tipo_mov === 'ajuste_patrimonio'
+                          ? 'Patrimonio 50/50'
                           : getCuentaLabel(item.metodo_pago || item.cuenta_salida || item.cuenta_destino || 'N/A')
                         }
                       </td>
@@ -2065,6 +2153,11 @@ export default function Movimientos() {
                             </div>
                           </div>
                         )}
+                        {item.tipo_mov === 'ajuste_patrimonio' && (
+                          <span className={toNum(item.diferencia_usd) >= 0 ? 'text-emerald-600' : 'text-red-600'}>
+                            {toNum(item.diferencia_usd) >= 0 ? '+' : '-'}${Math.abs(toNum(item.diferencia_usd)).toFixed(2)}
+                          </span>
+                        )}
                       </td>
 
                       {/* SALDO DE LA CUENTA DESPUÉS DEL MOVIMIENTO */}
@@ -2092,7 +2185,7 @@ export default function Movimientos() {
                       })()}
 
                       <td className="px-4 py-3 text-center">
-                        {item.tipo_mov !== 'ajuste' && (
+                        {item.tipo_mov !== 'ajuste' && item.tipo_mov !== 'ajuste_patrimonio' && (
                           esPeriodoCerrado(item.fecha, periodosCerradosSet) ? (
                             <span
                               className="inline-flex items-center justify-center p-1.5 text-slate-300 dark:text-gray-600 cursor-not-allowed"
