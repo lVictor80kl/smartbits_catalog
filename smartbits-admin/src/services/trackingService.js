@@ -1255,14 +1255,23 @@ export async function sincronizarTrackingsConCouriers({
     return true;
   };
 
-  // Filtrar trackings que ameritan consulta automática (excluir ya recogidos, en taller o facturados/entregados,
-  // salvo falsos positivos causados por "Entregado a la Aerolínea" para auto-repararlos)
+  // Filtrar trackings que ameritan consulta automática:
+  // - Excluir paquetes ya entregados definitivamente por el courier.
+  // - Si está marcado en_taller / ya_recogido (ej. porque se pagó el flete Zoom por adelantado antes del retiro),
+  //   seguir consultando mientras el equipo NO esté Disponible/Vendido y el courier aún no reporte entrega final.
   const candidatos = todosLosTrackings.filter(t => {
     const esFalsoPositivo = esFalsoPositivoTaller(t);
     if (!esFalsoPositivo) {
-      if (t.estado === 'ya_recogido' || t.en_taller) return false;
       if (esEstadoEntregado(t.tracking_vzla_ultimo_estado)) {
         return false;
+      }
+      if (t.estado === 'ya_recogido' || t.en_taller) {
+        const items = Array.isArray(t.items) ? t.items : [];
+        const yaFinalizadoEnInventario = items.some(it => {
+          const lap = laptops.find(l => l.id === it.id || l.ebay_compra_id === it.id);
+          return lap && (lap.disponibilidad === 'Disponible' || lap.disponibilidad === 'No disponible');
+        });
+        if (yaFinalizadoEnInventario) return false;
       }
     }
     const cleanUsa = cleanTrackingNumber(t.tracking_usa);
