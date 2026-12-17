@@ -46,6 +46,12 @@ chrome.runtime.onMessageExternal.addListener((request, sender, sendResponse) => 
       .catch(err => sendResponse({ success: false, error: err.message, prealerts: [] }));
     return true;
   }
+  if (request && request.action === 'encrypt_zoom_guide') {
+    encriptarGuiaZoomPortal(request.guide)
+      .then(res => sendResponse(res))
+      .catch(err => sendResponse({ success: false, error: err.message }));
+    return true;
+  }
 });
 
 // También escuchar mensajes internos del popup o content scripts
@@ -72,6 +78,12 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     obtenerPrealertasZoom()
       .then(res => sendResponse(res))
       .catch(err => sendResponse({ success: false, error: err.message, prealerts: [] }));
+    return true;
+  }
+  if (request && request.action === 'encrypt_zoom_guide') {
+    encriptarGuiaZoomPortal(request.guide)
+      .then(res => sendResponse(res))
+      .catch(err => sendResponse({ success: false, error: err.message }));
     return true;
   }
   if (request && request.action === 'sync_ups_status') {
@@ -286,27 +298,164 @@ async function consultarLibertyDirecto(guide) {
 }
 
 /**
- * Consulta pública directa a Casilleros Zoom desde la extensión sin bloqueos de CORS
+ * Consulta la API JSON oficial de Casilleros Zoom (Canguro Azul) desde la extensión sin CORS.
  */
 async function consultarZoomDirecto(guide) {
   const cleanGuide = String(guide || '').trim().replace(/\s+/g, '').toUpperCase();
   if (!cleanGuide) throw new Error('Guía o tracking vacío');
 
-  const targetUrl = `https://casilleros.zoom.red/tracking-de-envios-personas/?nro-guia=${encodeURIComponent(cleanGuide)}&tipo-consulta=1`;
-  const resp = await fetch(targetUrl, {
-    method: 'GET',
-    headers: {
-      'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-      'Accept-Language': 'es-VE,es;q=0.9,en;q=0.8'
+  const CLIENT_CODE = '447829';
+  const esGuiaZoom = /^[0-9]{8,12}$/.test(cleanGuide);
+  const tipoBusqueda = esGuiaZoom ? '1' : '2';
+
+  const trackUrl = `https://api.zoom.red/canguroazul/getInfoTracking?tipo_busqueda=${tipoBusqueda}&codigo=${encodeURIComponent(cleanGuide)}&codigo_cliente=${CLIENT_CODE}`;
+  const resp = await fetch(trackUrl, { headers: { 'Accept': 'application/json' } });
+  if (!resp.ok) throw new Error(`HTTP ${resp.status} al consultar API Zoom`);
+
+  const data = await resp.json();
+  const events = (data && data.codrespuesta === 'COD_000' && Array.isArray(data.entidadRespuesta))
+    ? data.entidadRespuesta
+    : [];
+
+  let guiaAvanzada = null;
+  const resolvedGuide = String(events[0]?.guia || (esGuiaZoom && events.length > 0 ? cleanGuide : '')).trim();
+
+  if (resolvedGuide || esGuiaZoom) {
+    try {
+      const advResp = await fetch(`https://api.zoom.red/canguroazul/getInfoGuiaAvanzadaWs?nroguia=${encodeURIComponent(resolvedGuide || cleanGuide)}`, {
+        headers: { 'Accept': 'application/json' }
+      });
+      if (advResp.ok) {
+        const advData = await advResp.json();
+        if (advData && advData.codrespuesta === 'COD_000' && Array.isArray(advData.entidadRespuesta) && advData.entidadRespuesta.length > 0) {
+          guiaAvanzada = advData.entidadRespuesta[0];
+        }
+      }
+    } catch (_) {}
+  }
+
+  const found = Boolean(resolvedGuide || events.length > 0 || guiaAvanzada);
+  const historial = events.map((ev) => ({
+    fecha: [ev.fecha, ev.hora].filter(Boolean).join(' ').trim(),
+    titulo: String(ev.descripcion_estatus || '').replace(/\s+/g, ' ').trim(),
+    detalle: String(ev.sello || '').trim(),
+    codigoEstatus: ev.codigo_estatus ?? null,
+    siglas: String(ev.siglas || '').trim()
+  })).filter(ev => ev.titulo);
+
+  const rawTotal = guiaAvanzada?.costoguiamia?.total;
+  const parsedTotal = rawTotal !== undefined && rawTotal !== null && rawTotal !== ''
+    ? parseFloat(String(rawTotal).replace(',', '.'))
+    : NaN;
+
+  return {
+    success: true,
+    found,
+    source: 'zoom-json-api',
+    guide: String(guiaAvanzada?.codguia || resolvedGuide || cleanGuide),
+    referencia: String(guiaAvanzada?.referencia || events[0]?.referencia || '').trim().toUpperCase() || null,
+    estatusOficial: String(guiaAvanzada?.estatus?.nombreweb || guiaAvanzada?.estatus?.nombre || '').trim() || null,
+    codestatus: guiaAvanzada?.codestatus ?? null,
+    fechaEstado: historial[0]?.fecha || guiaAvanzada?.fechapro || null,
+    costoBcvUsd: Number.isFinite(parsedTotal) && parsedTotal > 0 ? Math.round(parsedTotal * 100) / 100 : null,
+    pagoCompleto: Boolean(guiaAvanzada?.costoguiamia?.pagocompleto),
+    fechaPago: guiaAvanzada?.costoguiamia?.fechapago || null,
+    historial
+  };
+}
+
+let cachedZoomPortalCsrf = { token: null, expiresAt: 0 };
+
+/**
+ * Encripta una guía Zoom usando la sesión activa del navegador en casilleros.zoom.red
+ * (POST /portal/postEncriptarGuiaRef) para construir el enlace actualizado:
+ * https://zoom.red/tracking-link/?codigo=...&tipo-consulta=1
+ */
+async function encriptarGuiaZoomPortal(guide) {
+  const cleanGuide = String(guide || '').trim().replace(/\s+/g, '');
+  if (!cleanGuide) return { success: false, reason: 'empty_guide' };
+
+  let token = cachedZoomPortalCsrf.token && Date.now() < cachedZoomPortalCsrf.expiresAt
+    ? cachedZoomPortalCsrf.token
+    : null;
+
+  if (!token) {
+    const getResp = await fetch('https://casilleros.zoom.red/portal/getTracking', {
+      method: 'GET',
+      credentials: 'include',
+      headers: { 'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' }
+    });
+    if (!getResp.ok) {
+      return { success: false, reason: `http_${getResp.status}` };
     }
+    const html = await getResp.text();
+    if (html.includes('LoginForm') || html.includes('/portal/login')) {
+      return { success: false, reason: 'zoom_session_inactive' };
+    }
+    const csrfMatch =
+      html.match(/<meta\s+name=["']csrf-token["']\s+content=["']([^"']+)["']/i) ||
+      html.match(/name=["']_token["'][^>]*value=["']([^"']+)["']/i) ||
+      html.match(/value=["']([^"']+)["'][^>]*name=["']_token["']/i);
+    if (!csrfMatch) {
+      return { success: false, reason: 'zoom_session_inactive' };
+    }
+    token = csrfMatch[1];
+    cachedZoomPortalCsrf = { token, expiresAt: Date.now() + 5 * 60 * 1000 };
+  }
+
+  const formBody = new URLSearchParams({
+    _token: token,
+    guia: cleanGuide,
+    nroguia: cleanGuide,
+    codigo: cleanGuide
   });
 
-  const html = await resp.text();
-  return {
-    success: resp.status >= 200 && resp.status < 400,
-    html,
-    guide: cleanGuide
-  };
+  const postResp = await fetch('https://casilleros.zoom.red/portal/postEncriptarGuiaRef', {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+      'Accept': 'application/json, text/plain, */*',
+      'X-Requested-With': 'XMLHttpRequest',
+      'X-CSRF-TOKEN': token,
+      'Referer': 'https://casilleros.zoom.red/portal/getTracking',
+      'Origin': 'https://casilleros.zoom.red'
+    },
+    body: formBody.toString()
+  });
+
+  if (!postResp.ok) {
+    if (postResp.status === 401 || postResp.status === 419) {
+      cachedZoomPortalCsrf = { token: null, expiresAt: 0 };
+      return { success: false, reason: 'zoom_session_inactive' };
+    }
+    return { success: false, reason: `post_http_${postResp.status}` };
+  }
+
+  const rawText = (await postResp.text()).trim();
+  let encrypted = '';
+  try {
+    const parsed = JSON.parse(rawText);
+    if (typeof parsed === 'string') {
+      encrypted = parsed.trim();
+    } else if (parsed && typeof parsed === 'object') {
+      encrypted = String(
+        parsed.codigo || parsed.guia || parsed.data || parsed.resultado || parsed.url || parsed.enlace || ''
+      ).trim();
+    }
+  } catch (_) {
+    encrypted = rawText.replace(/^["']|["']$/g, '').trim();
+  }
+
+  if (!encrypted || encrypted.startsWith('<')) {
+    return { success: false, reason: 'invalid_encrypt_response' };
+  }
+
+  const finalUrl = encrypted.startsWith('http')
+    ? encrypted
+    : `https://zoom.red/tracking-link/?codigo=${encodeURIComponent(encrypted)}&tipo-consulta=1`;
+
+  return { success: true, url: finalUrl };
 }
 
 /**

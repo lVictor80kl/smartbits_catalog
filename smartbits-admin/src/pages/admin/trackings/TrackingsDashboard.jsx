@@ -543,7 +543,7 @@ export default function TrackingsDashboard() {
               )
             );
             const urlUsa = !isCorruptedUsa ? getTrackingUrlUsa(item.courier_usa, item.tracking_usa) : null;
-            const urlVzla = getTrackingUrlVzla(item.courier_vzla, item.tracking_vzla);
+            const urlVzla = getTrackingUrlVzla(item.courier_vzla, item.tracking_vzla, item.zoom_tracking_url);
 
             return (
               <div
@@ -597,6 +597,20 @@ export default function TrackingsDashboard() {
                     {item.casillero_cuenta && (
                       <span className="text-[11px] font-mono bg-slate-100 text-slate-700 px-2 py-1 rounded-lg border border-slate-200 font-semibold">
                         Casillero: {item.casillero_cuenta}
+                      </span>
+                    )}
+
+                    {/* Costo Zoom BCV $ detectado automáticamente */}
+                    {item.courier_vzla === 'zoom' && Number(item.zoom_costo_bcv_usd) > 0 && (
+                      <span
+                        title="Costo de envío detectado desde Zoom (tasa BCV $)"
+                        className={`text-[11px] font-bold px-2.5 py-1 rounded-lg border ${
+                          item.zoom_pagado
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : 'bg-blue-50 text-blue-700 border-blue-200'
+                        }`}
+                      >
+                        ⚡ Zoom: ${Number(item.zoom_costo_bcv_usd).toFixed(2)} BCV ${item.zoom_pagado ? ' • Pagado' : ''}
                       </span>
                     )}
                   </div>

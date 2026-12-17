@@ -685,8 +685,151 @@ export function parseZoomHtml(html, trackingBuscado = '') {
 }
 
 /**
- * Consulta Casilleros Zoom utilizando el Tracking USA o el N° de Guía Zoom.
- * Orden: proxy /api/zoom/query (Vercel/Vite) -> extensión Chrome -> fetch directo.
+ * Detecta si un estatus de Zoom es meramente administrativo/de pago
+ * (ej. "PAGO COMPLETO VALIDADO") y NO debe ocultar un hito físico ya alcanzado
+ * como "DISPONIBLE PARA EL RETIRO EN TAQUILLA".
+ */
+function esEventoAdministrativoZoom(texto) {
+  const str = String(texto || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .trim();
+  if (!str) return false;
+  return (
+    str.includes('PAGO COMPLETO VALIDADO') ||
+    str.includes('PAGO VALIDADO') ||
+    str.includes('EN ESPERA DE PAGO') ||
+    str.includes('PAGO PARCIAL')
+  );
+}
+
+/**
+ * Normaliza la respuesta JSON oficial de la API de Grupo ZOOM (Canguro Azul:
+ * getInfoTracking + getInfoGuiaAvanzadaWs) a la estructura estándar de Smartbits.
+ */
+export function parseZoomApiResponse(apiData, trackingBuscado = '') {
+  const emptyResult = {
+    found: false,
+    courier: 'zoom',
+    trackingBuscado,
+    trackingVzla: null,
+    referencia: null,
+    ultimoEstado: null,
+    fechaEstado: null,
+    sucursal: null,
+    historial: [],
+    costoBcvUsd: null,
+    pagoCompleto: false,
+    fechaPago: null,
+    isDelivered: false,
+    isDisponible: false,
+    isTransitoVzla: false,
+    isPrealertOnly: false,
+    isInMiami: false,
+    hasMovements: false
+  };
+
+  if (!apiData || !apiData.found) {
+    return emptyResult;
+  }
+
+  const quitarTildesUpper = (txt) =>
+    String(txt || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+
+  const historial = Array.isArray(apiData.historial) ? apiData.historial : [];
+  const trackingVzla = apiData.guide
+    ? String(apiData.guide).trim().toUpperCase()
+    : (isGuiaZoomFormat(trackingBuscado) ? trackingBuscado.trim() : null);
+
+  // Priorizar estatusOficial de getInfoGuiaAvanzadaWs (nunca se contamina por PAGO COMPLETO VALIDADO).
+  // Si no vino, buscar el evento físico más reciente en historial (saltando eventos solo de pago).
+  let ultimoEstado = apiData.estatusOficial && !esEventoAdministrativoZoom(apiData.estatusOficial)
+    ? String(apiData.estatusOficial).trim()
+    : null;
+
+  if (!ultimoEstado) {
+    const eventoFisico = historial.find(h => h?.titulo && !esEventoAdministrativoZoom(h.titulo));
+    ultimoEstado = eventoFisico?.titulo || historial[0]?.titulo || null;
+  }
+
+  const fechaEstado = apiData.fechaEstado || historial[0]?.fecha || null;
+  const estadoActualTexto = ultimoEstado || '';
+  const estadoActualUpper = quitarTildesUpper(estadoActualTexto);
+  const historialTitulos = historial.map(h => h?.titulo || '').filter(Boolean);
+  const fullTextUpper = quitarTildesUpper(`${estadoActualTexto} ${historialTitulos.join(' ')}`);
+
+  const hasMovements = historial.length > 0 || Boolean(ultimoEstado);
+
+  // Evaluar hitos físicos sobre el estado oficial y el historial (evita regresiones por eventos de pago)
+  const isDelivered = (
+    esEstadoEntregado(estadoActualTexto) ||
+    historialTitulos.some(t => esEstadoEntregado(t))
+  );
+
+  const isDisponible = !isDelivered && (
+    esEstadoDisponibleRetiro(estadoActualTexto) ||
+    estadoActualUpper.includes('DISPONIBLE') ||
+    estadoActualUpper.includes('TAQUILLA DESTINO') ||
+    historialTitulos.some(t => {
+      const u = quitarTildesUpper(t);
+      return esEstadoDisponibleRetiro(t) || u.includes('DISPONIBLE PARA EL RETIRO') || u.includes('DISPONIBLE PARA SU RETIRO') || u.includes('TAQUILLA DESTINO');
+    })
+  );
+
+  const isTransitoVzla = !isDelivered && !isDisponible && (
+    esEstadoTransitoVzla(estadoActualTexto) ||
+    estadoActualUpper.includes('CIERRE DE VALIJA') ||
+    estadoActualUpper.includes('TRANSITO PROGRAMADO') ||
+    estadoActualUpper.includes('ENVIO EN VENEZUELA') ||
+    estadoActualUpper.includes('EN CAMINO') ||
+    estadoActualUpper.includes('EN CIUDAD DESTINO') ||
+    historialTitulos.some(t => esEstadoTransitoVzla(t))
+  );
+
+  const isInMiami = (
+    isDelivered ||
+    isDisponible ||
+    isTransitoVzla ||
+    esEstadoRecibidoMiami(estadoActualTexto) ||
+    esEstadoRecibidoMiami(fullTextUpper) ||
+    fullTextUpper.includes('INGRESO AL ALMACEN DE ZOOM') ||
+    fullTextUpper.includes('ENVIO PROCESADO EN ORIGEN') ||
+    fullTextUpper.includes('EN ESPERA DE PAGO') ||
+    fullTextUpper.includes('MIAMI')
+  );
+
+  const costoNum = Number(apiData.costoBcvUsd);
+  const costoBcvUsd = Number.isFinite(costoNum) && costoNum > 0
+    ? Math.round(costoNum * 100) / 100
+    : null;
+
+  return {
+    found: Boolean(trackingVzla || hasMovements),
+    courier: 'zoom',
+    trackingBuscado,
+    trackingVzla,
+    referencia: apiData.referencia || null,
+    ultimoEstado: ultimoEstado || 'Registrado en Casilleros Zoom',
+    fechaEstado,
+    sucursal: null,
+    historial,
+    costoBcvUsd,
+    pagoCompleto: Boolean(apiData.pagoCompleto),
+    fechaPago: apiData.fechaPago || null,
+    isDelivered,
+    isDisponible,
+    isTransitoVzla,
+    isPrealertOnly: false,
+    isInMiami,
+    hasMovements
+  };
+}
+
+/**
+ * Consulta la API JSON oficial de Casilleros Zoom utilizando el Tracking USA o el N° de Guía Zoom.
+ * Orden: proxy /api/zoom/query (Vercel/Vite) -> extensión Chrome (API JSON directa).
+ * Ya NO usa el HTML desactualizado de casilleros.zoom.red/tracking-de-envios-personas/.
  */
 export async function consultarZoomTracking(trackingNumber) {
   const clean = cleanTrackingNumber(trackingNumber);
@@ -703,53 +846,59 @@ export async function consultarZoomTracking(trackingNumber) {
     });
     if (resp.ok) {
       const data = await resp.json();
-      if (data && data.html) {
-        const parsed = parseZoomHtml(data.html, clean);
-        return {
-          success: true,
-          ...parsed,
-          source: 'api-proxy'
-        };
+      if (data && data.success) {
+        if (data.source === 'zoom-json-api' || !data.html) {
+          const parsed = parseZoomApiResponse(data, clean);
+          return {
+            success: true,
+            ...parsed,
+            source: 'zoom-json-api'
+          };
+        }
       }
     }
   } catch (_) {}
 
-  // 2. Puente con la extensión de Chrome de Smartbits (sin restricciones CORS)
+  // 2. Respaldo vía extensión Chrome (consulta directa a api.zoom.red JSON sin CORS)
   try {
-    const extResp = await sendExtensionMessage({ action: 'query_zoom', guide: clean });
-    if (extResp && extResp.html) {
-      const parsed = parseZoomHtml(extResp.html, clean);
+    const extResp = await sendExtensionMessage({ action: 'query_zoom', guide: clean }, 10000);
+    if (extResp && extResp.success && (extResp.source === 'zoom-json-api' || extResp.found !== undefined)) {
+      const parsed = parseZoomApiResponse(extResp, clean);
       return {
         success: true,
         ...parsed,
-        source: 'chrome-extension'
+        source: 'chrome-extension-json'
       };
     }
   } catch (_) {}
 
-  // 3. Fallback directo
+  return {
+    success: false,
+    courier: 'zoom',
+    error: 'No se pudo conectar con la API oficial de Casilleros Zoom'
+  };
+}
+
+/**
+ * Solicita a la extensión de Chrome encriptar una guía Zoom usando la sesión activa del portal
+ * (POST /portal/postEncriptarGuiaRef) para obtener el enlace actualizado
+ * https://zoom.red/tracking-link/?codigo=...&tipo-consulta=1.
+ */
+export async function obtenerZoomTrackingUrlExtension(guiaZoom) {
+  const clean = cleanTrackingNumber(guiaZoom);
+  if (!clean || !isGuiaZoomFormat(clean)) return { url: null, sessionInactive: false };
   try {
-    const directUrl = `https://casilleros.zoom.red/tracking-de-envios-personas/?nro-guia=${encodeURIComponent(clean)}&tipo-consulta=1`;
-    const directResp = await fetch(directUrl, {
-      method: 'GET',
-      headers: { 'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' }
-    });
-    if (directResp.ok) {
-      const html = await directResp.text();
-      const parsed = parseZoomHtml(html, clean);
-      return {
-        success: true,
-        ...parsed,
-        source: 'direct'
-      };
+    const resp = await sendExtensionMessage({ action: 'encrypt_zoom_guide', guide: clean }, 8000);
+    if (!resp) return { url: null, sessionInactive: true };
+    if (resp.success && resp.url) {
+      return { url: resp.url, sessionInactive: false };
     }
-    return { success: false, courier: 'zoom', error: `HTTP ${directResp.status} al consultar Casilleros Zoom` };
-  } catch (err) {
     return {
-      success: false,
-      courier: 'zoom',
-      error: err?.message || 'No se pudo conectar con Casilleros Zoom'
+      url: null,
+      sessionInactive: resp.reason === 'zoom_session_inactive'
     };
+  } catch (_) {
+    return { url: null, sessionInactive: true };
   }
 }
 
@@ -1130,6 +1279,7 @@ export async function sincronizarTrackingsConCouriers({
   // Intentar leer prealertas activas de Casilleros Zoom desde la extensión de Chrome (si está instalada y con sesión)
   onProgress(0, total, 'Verificando prealertas de Zoom...');
   const zoomPrealertsMap = await obtenerPrealertasZoomExtension();
+  let zoomEncryptDisponible = true;
 
   for (let i = 0; i < total; i++) {
     const trk = candidatos[i];
@@ -1262,6 +1412,28 @@ export async function sincronizarTrackingsConCouriers({
         if (res.fechaEstado && res.fechaEstado !== trk.tracking_vzla_fecha_estado) {
           updatesTrk.tracking_vzla_fecha_estado = res.fechaEstado;
           huboCambios = true;
+        }
+
+        // C2) Datos específicos de Zoom (costo BCV $, estado de pago y enlace directo zoom.red/tracking-link)
+        if (courierDetectado === 'zoom') {
+          if (res.costoBcvUsd && res.costoBcvUsd !== trk.zoom_costo_bcv_usd) {
+            updatesTrk.zoom_costo_bcv_usd = res.costoBcvUsd;
+            huboCambios = true;
+          }
+          if (res.pagoCompleto !== undefined && Boolean(res.pagoCompleto) !== Boolean(trk.zoom_pagado)) {
+            updatesTrk.zoom_pagado = Boolean(res.pagoCompleto);
+            huboCambios = true;
+          }
+          const guiaZoomFinal = cleanTrackingNumber(updatesTrk.tracking_vzla || res.trackingVzla || cleanVzla);
+          if (zoomEncryptDisponible && guiaZoomFinal && isGuiaZoomFormat(guiaZoomFinal) && !trk.zoom_tracking_url) {
+            const enc = await obtenerZoomTrackingUrlExtension(guiaZoomFinal);
+            if (enc.url) {
+              updatesTrk.zoom_tracking_url = enc.url;
+              huboCambios = true;
+            } else if (enc.sessionInactive) {
+              zoomEncryptDisponible = false;
+            }
+          }
         }
 
         // D) TRANSICIÓN INTELIGENTE DE ESTADO SEGÚN EL COURIER:
@@ -1401,6 +1573,15 @@ export async function sincronizarTrackingsConCouriers({
           if (updatesTrk.prealerta_id) {
             updatesCompra.prealerta_id = updatesTrk.prealerta_id;
           }
+          if (updatesTrk.zoom_costo_bcv_usd) {
+            updatesCompra.zoom_costo_bcv_usd = updatesTrk.zoom_costo_bcv_usd;
+          }
+          if (updatesTrk.zoom_pagado !== undefined) {
+            updatesCompra.zoom_pagado = updatesTrk.zoom_pagado;
+          }
+          if (updatesTrk.zoom_tracking_url) {
+            updatesCompra.zoom_tracking_url = updatesTrk.zoom_tracking_url;
+          }
           if (res && res.isDelivered) {
             updatesCompra.en_taller = true;
           } else if (debeRevertirTaller) {
@@ -1409,26 +1590,43 @@ export async function sincronizarTrackingsConCouriers({
           batch.update(doc(db, "compras_ebay", c.id), updatesCompra);
         }
 
-        // Propagar a laptops / componentes si está entregado en taller o si se revierte falso positivo
-        if ((res && res.isDelivered) || debeRevertirTaller) {
+        // Propagar a laptops / componentes si está entregado en taller, si se revierte falso positivo,
+        // o si se detectó el costo BCV $ de Zoom (para prellenar GastosAdicionalesModal)
+        const propagarCostoZoom = Boolean(updatesTrk.zoom_costo_bcv_usd);
+        if ((res && res.isDelivered) || debeRevertirTaller || propagarCostoZoom) {
           for (const it of itemsEnTracking) {
             if (it.tipo === "componente") {
               const compMatch = componentes.find(cmp => cmp.id === it.id);
               if (compMatch) {
-                batch.update(doc(db, "componentes", compMatch.id), {
-                  en_taller: Boolean(res && res.isDelivered),
-                  actualizadoEn: serverTimestamp()
-                });
+                const compUpdates = { actualizadoEn: serverTimestamp() };
+                if ((res && res.isDelivered) || debeRevertirTaller) {
+                  compUpdates.en_taller = Boolean(res && res.isDelivered);
+                }
+                if (propagarCostoZoom) {
+                  compUpdates.zoom_costo_bcv_usd = updatesTrk.zoom_costo_bcv_usd;
+                  if (updatesTrk.zoom_pagado !== undefined) compUpdates.zoom_pagado = updatesTrk.zoom_pagado;
+                }
+                batch.update(doc(db, "componentes", compMatch.id), compUpdates);
               }
             } else {
               const lapMatch = laptops.find(l => l.id === it.id || l.ebay_compra_id === it.id);
               if (lapMatch) {
-                const puedeRevertir = !debeRevertirTaller || (lapMatch.disponibilidad !== 'Disponible' && lapMatch.disponibilidad !== 'No disponible' && !tieneEnvioPagado(lapMatch));
-                if (puedeRevertir) {
-                  batch.update(doc(db, "laptops", lapMatch.id), {
-                    en_taller: Boolean(res && res.isDelivered),
-                    actualizadoEn: serverTimestamp()
-                  });
+                const lapUpdates = { actualizadoEn: serverTimestamp() };
+                let hayCambioLap = false;
+                if ((res && res.isDelivered) || debeRevertirTaller) {
+                  const puedeRevertir = !debeRevertirTaller || (lapMatch.disponibilidad !== 'Disponible' && lapMatch.disponibilidad !== 'No disponible' && !tieneEnvioPagado(lapMatch));
+                  if (puedeRevertir) {
+                    lapUpdates.en_taller = Boolean(res && res.isDelivered);
+                    hayCambioLap = true;
+                  }
+                }
+                if (propagarCostoZoom) {
+                  lapUpdates.zoom_costo_bcv_usd = updatesTrk.zoom_costo_bcv_usd;
+                  if (updatesTrk.zoom_pagado !== undefined) lapUpdates.zoom_pagado = updatesTrk.zoom_pagado;
+                  hayCambioLap = true;
+                }
+                if (hayCambioLap) {
+                  batch.update(doc(db, "laptops", lapMatch.id), lapUpdates);
                 }
               }
             }

@@ -111,21 +111,29 @@ export function getTrackingUrlUsa(courierId, trackingNum) {
   }
 }
 
-export function getTrackingUrlVzla(courierId, trackingNum) {
+export function getTrackingUrlVzla(courierId, trackingNum, customUrl = '') {
   const num = (trackingNum || '').trim();
-  if (!num) return null;
+  const cleanCustom = typeof customUrl === 'string' ? customUrl.trim() : '';
 
   switch (courierId) {
     case 'liberty':
+      if (!num) return null;
       // URL directa de IQpack - no requiere login, muestra estado inmediatamente
       return `https://iqpack.libertyexpress.com/Tracking?nGuia=${encodeURIComponent(num)}`;
     case 'zoom':
-      return `https://casilleros.zoom.red/tracking-de-envios-personas/?nro-guia=${encodeURIComponent(num)}&tipo-consulta=1`;
+      if (cleanCustom && cleanCustom.startsWith('https://')) {
+        return cleanCustom;
+      }
+      if (!num) return null;
+      return 'https://casilleros.zoom.red/portal/getTracking';
     case 'tealca':
+      if (!num) return null;
       return `https://www.tealca.com/rastreo/?guia=${encodeURIComponent(num)}`;
     case 'mrw':
+      if (!num) return null;
       return `https://www.mrwve.com/rastreo`;
     default:
+      if (!num) return null;
       return `https://t.17track.net/en#nums=${encodeURIComponent(num)}`;
   }
 }
@@ -318,6 +326,7 @@ export function normalizarEstadoTracking(rawStatus, courierId = '') {
     str.includes('TRANSITO PROGRAMADO') ||
     str.includes('TRANSITO INTERNACIONAL') ||
     str.includes('TRANSITO A VENEZUELA') ||
+    str.includes('ENVIO EN VENEZUELA') ||
     str.includes('EN TRANSITO A SU DESTINO') ||
     str.includes('DESPACHADO AL LUGAR DE ENTREGA') ||
     str.includes('PROCESADO EN LA SUCURSAL DE DESTINO') ||
@@ -486,6 +495,7 @@ export function esEstadoTransitoVzla(estadoOrText) {
     str.includes('EMPACADO') ||
     str.includes('CIERRE DE VALIJA') ||
     str.includes('TRANSITO PROGRAMADO') ||
+    str.includes('ENVIO EN VENEZUELA') ||
     str.includes('PROCESADO EN LA SUCURSAL DE DESTINO') ||
     str.includes('AUDITORIA') ||
     str.includes('TRANSFERIDO') ||

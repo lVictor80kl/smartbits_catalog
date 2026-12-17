@@ -18,7 +18,7 @@ import TasasChipsSelector from '../../../components/TasasChipsSelector';
 import ResponsiveSheet from '../../../components/ui/ResponsiveSheet';
 
 export default function TrackingModal({ isOpen, onClose, trackingToEdit, initialData, onSaved }) {
-  const { todasCuentas, cuentasBS = [], cuentasUSD = [], tasaCambio, loading: loadingCajas } = useCuentasCaja();
+  const { todasCuentas, cuentasBS = [], cuentasUSD = [], tasaCambio, tasas, loading: loadingCajas } = useCuentasCaja();
 
   // Estados de inventario para seleccionar ítems
   const [laptopsList, setLaptopsList] = useState([]);
@@ -162,6 +162,20 @@ export default function TrackingModal({ isOpen, onClose, trackingToEdit, initial
           updated.estado = 'en_miami';
         } else {
           updated.estado = 'prealertado';
+        }
+      }
+
+      // Prellenado automático de flete en Bs para paquetes Zoom (zoom_costo_bcv_usd × tasa BCV $)
+      if (name === 'registrarFlete' && checked) {
+        const costoZoomBcv = Number(trackingToEdit?.zoom_costo_bcv_usd || 0);
+        const tasaBcvUsd = Number(tasas?.bcv_usd || 0);
+        if (!prev.flete_monto && costoZoomBcv > 0 && tasaBcvUsd > 0) {
+          updated.flete_monto = (Math.round(costoZoomBcv * tasaBcvUsd * 100) / 100).toFixed(2);
+          updated.flete_moneda = 'BS';
+          const cuentaActual = todasCuentas.find(c => c.key === prev.flete_cuenta);
+          if (cuentaActual?.moneda !== 'BS' && cuentasBS.length > 0) {
+            updated.flete_cuenta = cuentasBS[0].key;
+          }
         }
       }
 
@@ -437,7 +451,7 @@ export default function TrackingModal({ isOpen, onClose, trackingToEdit, initial
 
   // Preview de enlaces directos
   const urlUsaPreview = getTrackingUrlUsa(formData.courier_usa, formData.tracking_usa);
-  const urlVzlaPreview = getTrackingUrlVzla(formData.courier_vzla, formData.tracking_vzla);
+  const urlVzlaPreview = getTrackingUrlVzla(formData.courier_vzla, formData.tracking_vzla, trackingToEdit?.zoom_tracking_url);
 
   return (
     <ResponsiveSheet

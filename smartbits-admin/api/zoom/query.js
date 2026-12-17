@@ -1,5 +1,7 @@
 // smartbits-admin/api/zoom/query.js
-// Vercel Serverless Function para consultar Casilleros Zoom sin bloqueos de CORS
+// Vercel Serverless Function para consultar la API JSON oficial de Casilleros Zoom sin bloqueos de CORS
+
+import { queryZoomOfficialApi } from './_zoomApi.js';
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -22,35 +24,9 @@ export default async function handler(req, res) {
     return res.status(400).json({ success: false, error: 'Guía o tracking vacío' });
   }
 
-  const fetchHeaders = {
-    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-    'Accept-Language': 'es-VE,es;q=0.9,en;q=0.8',
-    'Referer': 'https://casilleros.zoom.red/tracking-de-envios-personas/'
-  };
-
   try {
-    const targetUrl = `https://casilleros.zoom.red/tracking-de-envios-personas/?nro-guia=${encodeURIComponent(cleanGuide)}&tipo-consulta=1`;
-    const zoomResp = await fetch(targetUrl, {
-      method: 'GET',
-      headers: fetchHeaders,
-      redirect: 'follow'
-    });
-
-    if (!zoomResp.ok) {
-      return res.status(zoomResp.status).json({
-        success: false,
-        error: `Error HTTP ${zoomResp.status} al consultar Casilleros Zoom`
-      });
-    }
-
-    const html = await zoomResp.text();
-    return res.status(200).json({
-      success: true,
-      status: zoomResp.status,
-      html,
-      guide: cleanGuide
-    });
+    const result = await queryZoomOfficialApi(cleanGuide);
+    return res.status(200).json(result);
   } catch (err) {
     return res.status(502).json({ success: false, error: err.message });
   }

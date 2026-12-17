@@ -4,6 +4,7 @@ import react from '@vitejs/plugin-react'
 import { parseEbayAuctionUrl } from './api/subastas/_ebayParser.js'
 import { sendAuctionNotification } from './api/subastas/_whatsapp.js'
 import { runSubastasAlertsCheck } from './api/subastas/_alertsEngine.js'
+import { queryZoomOfficialApi } from './api/zoom/_zoomApi.js'
 
 function libertyProxyPlugin() {
   return {
@@ -236,27 +237,10 @@ function zoomProxyPlugin() {
               return res.end(JSON.stringify({ success: false, error: 'Guía o tracking vacío' }));
             }
 
-            const targetUrl = `https://casilleros.zoom.red/tracking-de-envios-personas/?nro-guia=${encodeURIComponent(cleanGuide)}&tipo-consulta=1`;
-            const zoomResp = await fetch(targetUrl, {
-              method: 'GET',
-              headers: {
-                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-                'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-                'Accept-Language': 'es-VE,es;q=0.9,en;q=0.8',
-                'Referer': 'https://casilleros.zoom.red/tracking-de-envios-personas/'
-              },
-              redirect: 'follow'
-            });
-
-            const html = await zoomResp.text();
+            const result = await queryZoomOfficialApi(cleanGuide);
             res.statusCode = 200;
             res.setHeader('Content-Type', 'application/json');
-            return res.end(JSON.stringify({
-              success: zoomResp.status >= 200 && zoomResp.status < 400,
-              status: zoomResp.status,
-              html,
-              guide: cleanGuide
-            }));
+            return res.end(JSON.stringify(result));
           }
 
           return next();

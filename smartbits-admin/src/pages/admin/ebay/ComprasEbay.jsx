@@ -2254,7 +2254,8 @@ export default function ComprasEbay() {
             const trackingVzla = (trkDoc?.tracking_vzla || item.tracking_vzla || '').trim().toUpperCase();
             const courierVzla = trkDoc?.courier_vzla || item.courier_vzla || 'liberty';
             const courierVzlaConfig = getCourierVzlaConfig(courierVzla);
-            const trackingUrlVzla = trackingVzla ? getTrackingUrlVzla(courierVzla, trackingVzla) : null;
+            const zoomTrackingUrl = trkDoc?.zoom_tracking_url || item.zoom_tracking_url || '';
+            const trackingUrlVzla = trackingVzla ? getTrackingUrlVzla(courierVzla, trackingVzla, zoomTrackingUrl) : null;
 
             // Evaluación de Estado Logístico Centralizada
             const evalStatus = evaluarEstadoLogisticoItem(item, invObj, trkDoc);
