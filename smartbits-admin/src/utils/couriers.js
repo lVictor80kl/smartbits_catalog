@@ -625,6 +625,54 @@ export function evaluarEstadoLogisticoItem(item = {}, invObj = null, trkDoc = nu
 }
 
 /**
+ * Infiere el estado logístico anterior (distinto a 'ya_recogido') al revertir
+ * una marca errónea de "En Taller", para que el paquete regrese a su fase real
+ * y vuelva a ser actualizado automáticamente por los couriers.
+ */
+export function inferirEstadoAnteriorTaller(item = {}, trkDoc = null) {
+  const validKeys = new Set(ESTADOS_TRACKING.map(e => e.key).filter(k => k !== 'ya_recogido'));
+  if (trkDoc?.estado_anterior_taller && validKeys.has(trkDoc.estado_anterior_taller)) {
+    return trkDoc.estado_anterior_taller;
+  }
+
+  const vzlaUltimoEstado = (trkDoc?.tracking_vzla_ultimo_estado || item?.tracking_vzla_ultimo_estado || '').trim();
+  const usaUltimoEstado = (trkDoc?.tracking_usa_ultimo_estado || item?.tracking_usa_ultimo_estado || '').trim();
+  const trackingVzla = (trkDoc?.tracking_vzla || item?.tracking_vzla || '').trim().toUpperCase();
+
+  if (vzlaUltimoEstado && !esEstadoEntregado(vzlaUltimoEstado)) {
+    if (esEstadoDisponibleRetiro(vzlaUltimoEstado)) return 'disponible_agencia';
+    if (esEstadoTransitoVzla(vzlaUltimoEstado)) return 'transito_vzla';
+    if (esEstadoRecibidoMiami(vzlaUltimoEstado)) return 'en_miami';
+  }
+
+  if (trackingVzla && !trackingVzla.startsWith('WRTMP-')) {
+    return 'en_miami';
+  }
+
+  const isUsaDelivered = Boolean(
+    item?.isDelivered ||
+    item?.shipping_status === 'delivered' ||
+    item?.tracking_usa_entregado ||
+    trkDoc?.tracking_usa_entregado ||
+    (usaUltimoEstado && /delivered|entregad|left at|front desk|dock|delivery completed/i.test(usaUltimoEstado))
+  );
+  if (isUsaDelivered) {
+    return 'en_miami';
+  }
+
+  const isPrealerted = Boolean(
+    trkDoc?.prealertado ||
+    item?.prealertado ||
+    (trackingVzla && trackingVzla.startsWith('WRTMP-'))
+  );
+  if (isPrealerted) {
+    return 'prealertado';
+  }
+
+  return 'por_prealertar';
+}
+
+/**
  * Formatea fechas recibidas de servicios de tracking a un formato amigable.
  */
 export function formatTrackingDate(dateStr) {

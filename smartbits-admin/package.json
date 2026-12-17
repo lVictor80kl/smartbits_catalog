@@ -11,6 +11,7 @@
     "test:tasas": "node scripts/test-tasas.mjs",
     "test:numeros": "node scripts/test-numeros.mjs",
     "test:resumen-venta": "node scripts/test-resumen-venta.mjs",
+    "test:ebay-sync": "node scripts/test-ebay-sync.mjs",
     "lint": "eslint .",
     "preview": "vite preview"
   },

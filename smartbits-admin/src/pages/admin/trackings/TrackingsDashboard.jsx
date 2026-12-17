@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { 
-  collection, onSnapshot, query, orderBy, deleteDoc, doc, updateDoc, serverTimestamp 
+  collection, onSnapshot, query, orderBy, deleteDoc, doc, updateDoc, serverTimestamp, writeBatch 
 } from 'firebase/firestore';
 import { db } from '../../../firebase';
 import { 
@@ -204,14 +204,85 @@ export default function TrackingsDashboard() {
   // Cambio rápido de estado desde la tabla
   const handleQuickStatusChange = async (trackingId, nuevoEstado) => {
     try {
+      const trk = trackings.find(t => t.id === trackingId);
+      const batch = writeBatch(db);
       const updatePayload = {
         estado: nuevoEstado,
         fecha_actualizacion: serverTimestamp()
       };
+
+      const estabaEnTaller = Boolean(trk && (trk.estado === 'ya_recogido' || trk.en_taller));
+
       if (nuevoEstado === 'ya_recogido') {
+        updatePayload.en_taller = true;
         updatePayload.fecha_recogido = new Date().toISOString().split('T')[0];
+        if (trk?.estado && trk.estado !== 'ya_recogido') {
+          updatePayload.estado_anterior_taller = trk.estado;
+        }
+      } else if (estabaEnTaller) {
+        updatePayload.en_taller = false;
+        updatePayload.fecha_recogido = null;
+        updatePayload.tracking_vzla_entregado = false;
+        updatePayload.estado_anterior_taller = null;
+        if (esEstadoEntregado(trk?.tracking_vzla_ultimo_estado)) {
+          updatePayload.tracking_vzla_ultimo_estado = null;
+        }
       }
-      await updateDoc(doc(db, 'trackings', trackingId), updatePayload);
+
+      batch.update(doc(db, 'trackings', trackingId), updatePayload);
+
+      // Si se está sacando de "En Taller", propagar en_taller: false a compras e inventario vinculados
+      if (estabaEnTaller && nuevoEstado !== 'ya_recogido') {
+        const trkUsa = (trk?.tracking_usa || '').trim().toUpperCase();
+        const trkVzla = (trk?.tracking_vzla || '').trim().toUpperCase();
+        const itemsVinculados = Array.isArray(trk?.items) ? trk.items : [];
+        const linkedItemIds = new Set(itemsVinculados.map(it => it.id).filter(Boolean));
+
+        const comprasVinculadas = compras.filter(c => {
+          if (c.tracking_id === trackingId) return true;
+          if (linkedItemIds.has(c.id)) return true;
+          if (trkUsa && (c.tracking_usa || '').trim().toUpperCase() === trkUsa) return true;
+          if (trkVzla && (c.tracking_vzla || '').trim().toUpperCase() === trkVzla) return true;
+          return false;
+        });
+
+        const compraIds = new Set(comprasVinculadas.map(c => c.id));
+        for (const c of comprasVinculadas) {
+          const cUpdates = { en_taller: false, fecha_actualizacion: serverTimestamp() };
+          if (esEstadoEntregado(c.tracking_vzla_ultimo_estado)) {
+            cUpdates.tracking_vzla_ultimo_estado = null;
+          }
+          batch.update(doc(db, 'compras_ebay', c.id), cUpdates);
+        }
+
+        const updatedLapIds = new Set();
+        for (const lap of laptops) {
+          if (linkedItemIds.has(lap.id) || (lap.ebay_compra_id && compraIds.has(lap.ebay_compra_id))) {
+            if (!updatedLapIds.has(lap.id)) {
+              updatedLapIds.add(lap.id);
+              batch.update(doc(db, 'laptops', lap.id), {
+                en_taller: false,
+                actualizadoEn: serverTimestamp()
+              });
+            }
+          }
+        }
+
+        const updatedCompIds = new Set();
+        for (const comp of componentes) {
+          if (linkedItemIds.has(comp.id) || (comp.ebay_compra_id && compraIds.has(comp.ebay_compra_id))) {
+            if (!updatedCompIds.has(comp.id)) {
+              updatedCompIds.add(comp.id);
+              batch.update(doc(db, 'componentes', comp.id), {
+                en_taller: false,
+                actualizadoEn: serverTimestamp()
+              });
+            }
+          }
+        }
+      }
+
+      await batch.commit();
     } catch (err) {
       alert('Error al actualizar estado: ' + err.message);
     }

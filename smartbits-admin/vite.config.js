@@ -5,6 +5,16 @@ import { parseEbayAuctionUrl } from './api/subastas/_ebayParser.js'
 import { sendAuctionNotification } from './api/subastas/_whatsapp.js'
 import { runSubastasAlertsCheck } from './api/subastas/_alertsEngine.js'
 import { queryZoomOfficialApi } from './api/zoom/_zoomApi.js'
+import { authorizeAdminOrCron } from './api/ebay/_firestoreRest.js'
+import {
+  buildEbayAuthorizeUrl,
+  parseAndVerifyOAuthState,
+  exchangeCodeAndSaveAccount,
+  loadEbayConfig,
+  sanitizeAccountsForUi,
+  removeEbayAccount,
+} from './api/ebay/_ebayOAuth.js'
+import { runUnifiedSync } from './api/ebay/_syncEngine.js'
 
 function libertyProxyPlugin() {
   return {
@@ -340,6 +350,131 @@ function subastasProxyPlugin(env) {
   };
 }
 
+function ebayProxyPlugin(env) {
+  return {
+    name: 'ebay-proxy-plugin',
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        if (!req.url.startsWith('/api/ebay/')) {
+          return next();
+        }
+
+        const mergedEnv = { ...process.env, ...env };
+
+        try {
+          const parsedUrl = new URL(req.url, 'http://localhost');
+          let jsonBody = {};
+          if (req.method === 'POST' || req.method === 'DELETE') {
+            const chunks = [];
+            for await (const chunk of req) chunks.push(chunk);
+            const rawBody = Buffer.concat(chunks).toString();
+            try {
+              jsonBody = JSON.parse(rawBody);
+            } catch (_) {}
+          }
+
+          const fakeReq = {
+            method: req.method,
+            headers: req.headers,
+            query: Object.fromEntries(parsedUrl.searchParams.entries()),
+            body: jsonBody,
+          };
+
+          if (parsedUrl.pathname === '/api/ebay/oauth/start') {
+            const auth = await authorizeAdminOrCron(fakeReq, mergedEnv, { allowCron: false });
+            if (!auth.authorized) {
+              res.statusCode = 401;
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(JSON.stringify({ success: false, error: 'Sesión de administrador requerida.' }));
+            }
+            const authUrl = buildEbayAuthorizeUrl({
+              label: fakeReq.query.label || jsonBody.label || 'Principal',
+              uid: auth.user?.uid || '',
+              env: mergedEnv,
+            });
+            res.statusCode = 200;
+            res.setHeader('Content-Type', 'application/json');
+            return res.end(JSON.stringify({ success: true, authUrl }));
+          }
+
+          if (parsedUrl.pathname === '/api/ebay/oauth/callback') {
+            const { code, state, error, error_description } = fakeReq.query;
+            if (error || error_description || !code || !state) {
+              res.statusCode = 302;
+              res.setHeader(
+                'Location',
+                `/admin/compras-ebay?ebay_oauth=error&msg=${encodeURIComponent(error_description || error || 'Parámetros OAuth incompletos')}`
+              );
+              return res.end();
+            }
+            const parsedState = parseAndVerifyOAuthState(state, mergedEnv);
+            if (!parsedState) {
+              res.statusCode = 302;
+              res.setHeader('Location', `/admin/compras-ebay?ebay_oauth=error&msg=${encodeURIComponent('Estado OAuth inválido o expirado')}`);
+              return res.end();
+            }
+            const saved = await exchangeCodeAndSaveAccount({
+              code,
+              label: parsedState.label || 'Principal',
+              env: mergedEnv,
+            });
+            res.statusCode = 302;
+            res.setHeader(
+              'Location',
+              `/admin/compras-ebay?ebay_oauth=ok&account=${encodeURIComponent(saved.username)}&label=${encodeURIComponent(saved.label)}`
+            );
+            return res.end();
+          }
+
+          if (parsedUrl.pathname === '/api/ebay/oauth/accounts') {
+            const auth = await authorizeAdminOrCron(fakeReq, mergedEnv, { allowCron: false });
+            if (!auth.authorized) {
+              res.statusCode = 401;
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(JSON.stringify({ success: false, error: 'Sesión de administrador requerida.' }));
+            }
+            if (req.method === 'DELETE') {
+              const result = await removeEbayAccount(fakeReq.query.username || jsonBody.username || '', mergedEnv);
+              res.statusCode = 200;
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(JSON.stringify({ success: true, ...result }));
+            }
+            const config = await loadEbayConfig(mergedEnv);
+            res.statusCode = 200;
+            res.setHeader('Content-Type', 'application/json');
+            return res.end(JSON.stringify({ success: true, ...sanitizeAccountsForUi(config) }));
+          }
+
+          if (parsedUrl.pathname === '/api/ebay/sync-all') {
+            const auth = await authorizeAdminOrCron(fakeReq, mergedEnv, { allowCron: true });
+            if (!auth.authorized) {
+              res.statusCode = 401;
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(JSON.stringify({ success: false, error: 'No autorizado.' }));
+            }
+            const summary = await runUnifiedSync({
+              env: mergedEnv,
+              mode: String(fakeReq.query.mode || jsonBody.mode || 'all').toLowerCase(),
+              days: Number(fakeReq.query.days || jsonBody.days || 30),
+              forceFull: String(fakeReq.query.force || jsonBody.force || '') === '1',
+            });
+            res.statusCode = 200;
+            res.setHeader('Content-Type', 'application/json');
+            return res.end(JSON.stringify({ success: true, actor: auth.actor, timestamp: new Date().toISOString(), ...summary }));
+          }
+
+          return next();
+        } catch (err) {
+          console.error('[eBay Proxy Error]:', err);
+          res.statusCode = 500;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ success: false, error: err.message }));
+        }
+      });
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   return {
@@ -349,6 +484,7 @@ export default defineConfig(({ mode }) => {
       libertyProxyPlugin(),
       zoomProxyPlugin(),
       subastasProxyPlugin(env),
+      ebayProxyPlugin(env),
     ],
     server: {
       port: 3000,

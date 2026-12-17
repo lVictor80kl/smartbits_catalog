@@ -11,20 +11,21 @@ import {
   Info, Sparkles, Filter, Check, EyeOff, RotateCcw, Link as LinkIcon,
   CheckCircle, Unlink, Layers, Edit2, Plus, Printer, Truck, MapPin,
   Copy, AlertCircle, TrendingUp, LayoutDashboard, Split,
-  ChevronDown, ChevronUp, SlidersHorizontal, MoreVertical
+  ChevronDown, ChevronUp, SlidersHorizontal, MoreVertical, KeyRound
 } from 'lucide-react';
 import { 
   getTrackingUrlUsa, COURIERS_USA,
   getTrackingUrlVzla, getCourierVzlaConfig, COURIERS_VZLA,
-  ESTADOS_TRACKING,
+  ESTADOS_TRACKING, getEstadoConfig,
   normalizarEstadoTracking, esEstadoEntregado, formatTrackingDate,
-  evaluarEstadoLogisticoItem
+  evaluarEstadoLogisticoItem, inferirEstadoAnteriorTaller
 } from '../../../utils/couriers';
 import GastosAdicionalesModal from '../../../components/GastosAdicionalesModal';
 import { syncTrackingFromEbay } from '../../../utils/syncTrackingFromEbay';
 import { tieneEnvioPagado } from '../../../utils/costos';
 import { sincronizarTrackingsConCouriers } from '../../../services/trackingService';
 import ExtensionInstallModal from '../../../components/ExtensionInstallModal';
+import EbayAccountsModal from '../../../components/EbayAccountsModal';
 import ResponsiveSheet from '../../../components/ui/ResponsiveSheet';
 import ActionSheet from '../../../components/ui/ActionSheet';
 
@@ -43,7 +44,37 @@ export default function ComprasEbay() {
 
   // Modales
   const [showHelpModal, setShowHelpModal] = useState(false);
+  const [showEbayApiModal, setShowEbayApiModal] = useState(false);
+  const [ebayOauthBanner, setEbayOauthBanner] = useState('');
   const [deleteConfirm, setDeleteConfirm] = useState({ open: false, id: null, title: '' });
+
+  // Detectar retorno de OAuth de eBay (?ebay_oauth=ok|error|cancelled)
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const oauthStatus = params.get('ebay_oauth');
+    if (!oauthStatus) return;
+
+    if (oauthStatus === 'ok') {
+      const acc = params.get('account') || '';
+      const lbl = params.get('label') || acc;
+      setEbayOauthBanner(`Cuenta eBay "${lbl}" (@${acc}) conectada correctamente.`);
+      setShowEbayApiModal(true);
+    } else if (oauthStatus === 'error') {
+      const msg = params.get('msg') || 'Error autorizando eBay';
+      setSyncCourierNotification(`⚠️ OAuth eBay: ${msg}`);
+      setShowEbayApiModal(true);
+    } else if (oauthStatus === 'cancelled') {
+      setSyncCourierNotification('Autorización de eBay cancelada por el usuario.');
+    }
+
+    params.delete('ebay_oauth');
+    params.delete('account');
+    params.delete('label');
+    params.delete('msg');
+    const cleanQuery = params.toString();
+    const cleanUrl = `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ''}`;
+    window.history.replaceState({}, '', cleanUrl);
+  }, []);
 
   // Modal para vincular manualmente a inventario existente
   const [isLinkModalOpen, setIsLinkModalOpen] = useState(false);
@@ -1423,8 +1454,11 @@ export default function ComprasEbay() {
 
     try {
       if (trkDoc?.id) {
+        const estadoAnterior = trkDoc.estado && trkDoc.estado !== 'ya_recogido' ? trkDoc.estado : null;
         await updateDoc(doc(db, 'trackings', trkDoc.id), {
           estado: 'ya_recogido',
+          en_taller: true,
+          ...(estadoAnterior ? { estado_anterior_taller: estadoAnterior } : {}),
           fecha_recogido: serverTimestamp(),
           fecha_actualizacion: serverTimestamp()
         });
@@ -1464,6 +1498,88 @@ export default function ComprasEbay() {
     } catch (err) {
       console.error('Error marcando llegada a taller:', err);
       alert('Error marcando llegada a taller: ' + err.message);
+    }
+  };
+
+  // Quitar estado "En Taller" cuando se marcó por error y devolver al estado logístico anterior
+  const handleQuitarDeTaller = async (item, trkDoc, invItemObj) => {
+    const itemLabel = invItemObj?.item ? `${invItemObj.item.marca || ''} ${invItemObj.item.modelo || invItemObj.item.nombre || ''}`.trim() : item.titulo;
+
+    // Si tiene un pago de envío/flete registrado en inventario, avisar primero porque ese pago mantiene el estado "En Taller"
+    const tieneEnvioActual = invItemObj?.item ? tieneEnvioPagado(invItemObj.item) : false;
+    if (tieneEnvioActual) {
+      alert(`Este equipo tiene un pago de envío/flete registrado en sus gastos.\n\nPara quitarlo de "En Taller":\n1. Haz clic en "Ver" junto a "Flete pagado" y elimina el gasto de envío de prueba.\n2. Luego vuelve a presionar "Quitar de Taller".`);
+      return;
+    }
+
+    const estadoDestino = inferirEstadoAnteriorTaller(item, trkDoc);
+    const estadoDestinoLabel = getEstadoConfig(estadoDestino)?.label || estadoDestino;
+
+    if (!confirm(`¿Quitar el estado "En Taller" de este equipo?\n\n"${itemLabel}"\n\n• Regresará al estado: ${estadoDestinoLabel}.\n• Volverá a incluirse automáticamente cuando presiones "Actualizar Rastreo".`)) {
+      return;
+    }
+
+    try {
+      const batchRevert = writeBatch(db);
+
+      if (trkDoc?.id) {
+        const trkUpdates = {
+          estado: estadoDestino,
+          en_taller: false,
+          fecha_recogido: null,
+          tracking_vzla_entregado: false,
+          estado_anterior_taller: null,
+          fecha_actualizacion: serverTimestamp()
+        };
+        if (esEstadoEntregado(trkDoc.tracking_vzla_ultimo_estado)) {
+          trkUpdates.tracking_vzla_ultimo_estado = null;
+        }
+        batchRevert.update(doc(db, 'trackings', trkDoc.id), trkUpdates);
+      }
+
+      if (invItemObj?.item?.id) {
+        const col = invItemObj.type === 'componente' ? 'componentes' : 'laptops';
+        batchRevert.update(doc(db, col, invItemObj.item.id), {
+          en_taller: false,
+          actualizadoEn: serverTimestamp()
+        });
+      }
+
+      const compraUpdates = {
+        en_taller: false,
+        fecha_actualizacion: serverTimestamp()
+      };
+      if (esEstadoEntregado(item.tracking_vzla_ultimo_estado)) {
+        compraUpdates.tracking_vzla_ultimo_estado = null;
+      }
+      batchRevert.update(doc(db, 'compras_ebay', item.id), compraUpdates);
+
+      for (const sib of getLotSiblings(item)) {
+        const sibUpdates = {
+          en_taller: false,
+          fecha_actualizacion: serverTimestamp()
+        };
+        if (esEstadoEntregado(sib.tracking_vzla_ultimo_estado)) {
+          sibUpdates.tracking_vzla_ultimo_estado = null;
+        }
+        batchRevert.update(doc(db, 'compras_ebay', sib.id), sibUpdates);
+        const sibInv = getLinkedInventoryItem(sib);
+        if (sibInv?.item?.id) {
+          const sibCol = sibInv.type === 'componente' ? 'componentes' : 'laptops';
+          batchRevert.update(doc(db, sibCol, sibInv.item.id), {
+            en_taller: false,
+            actualizadoEn: serverTimestamp()
+          });
+        }
+      }
+
+      await batchRevert.commit();
+
+      setAutoLinkNotification(`↩️ ${itemLabel} fue devuelto a "${estadoDestinoLabel}". Ya puedes usar "Actualizar Rastreo" para refrescar su estado.`);
+      setTimeout(() => setAutoLinkNotification(''), 6000);
+    } catch (err) {
+      console.error('Error quitando estado En Taller:', err);
+      alert('Error quitando estado En Taller: ' + err.message);
     }
   };
 
@@ -1782,6 +1898,18 @@ export default function ComprasEbay() {
           >
             <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${syncingCouriers ? 'animate-spin' : ''}`} />
             <span className="truncate">{syncingCouriers ? (syncCourierProgress || 'Rastreando...') : 'Sincronizar Rastreo'}</span>
+          </button>
+
+          <button
+            onClick={() => {
+              setEbayOauthBanner('');
+              setShowEbayApiModal(true);
+            }}
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-white bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 transition shadow-2xs cursor-pointer"
+            title="Conectar cuentas de eBay (Personal / Socio) para sincronización automática por API"
+          >
+            <KeyRound className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+            <span>API eBay</span>
           </button>
 
           <button
@@ -2297,7 +2425,7 @@ export default function ComprasEbay() {
             const isVendido = invDisponibilidad === 'No disponible';
             const tieneEnvio = invObj?.item ? tieneEnvioPagado(invObj.item) : false;
             const tieneEnvioFlete = tieneEnvio || Boolean(trkDoc?.flete_monto && Number(trkDoc.flete_monto) > 0);
-            const isEnTaller = !isDisponible && !isVendido && (tieneEnvio || trkDoc?.estado === 'ya_recogido' || Boolean(item.en_taller) || Boolean(invObj?.item?.en_taller));
+            const isEnTaller = evalStatus.isEnTaller;
 
             // Variables de Estado en Vivo (Live Shipping Status)
             const vzlaUltimoEstado = trkDoc?.tracking_vzla_ultimo_estado || item.tracking_vzla_ultimo_estado || null;
@@ -2951,10 +3079,21 @@ export default function ComprasEbay() {
                             <span>En Venta</span>
                           </span>
                         ) : isEnTaller ? (
-                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 rounded border border-indigo-200 dark:border-indigo-800">
-                            <Check className="w-2.5 h-2.5" />
-                            <span>En Taller</span>
-                          </span>
+                          <div className="inline-flex items-center gap-1">
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 rounded border border-indigo-200 dark:border-indigo-800">
+                              <Check className="w-2.5 h-2.5" />
+                              <span>En Taller</span>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleQuitarDeTaller(item, trkDoc, invObj)}
+                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-900 hover:text-rose-700 hover:bg-rose-50 hover:border-rose-200 dark:hover:text-rose-300 dark:hover:bg-rose-950/50 dark:hover:border-rose-800 rounded border border-slate-200 dark:border-slate-700 transition"
+                              title="Quitar de Taller (si se marcó por error) y devolver a su estado anterior"
+                            >
+                              <RotateCcw className="w-2.5 h-2.5" />
+                              <span>Quitar</span>
+                            </button>
+                          </div>
                         ) : (
                           <button
                             type="button"
@@ -3168,6 +3307,16 @@ export default function ComprasEbay() {
           </div>
         )}
       </ResponsiveSheet>
+
+      {/* MODAL: Cuentas eBay (API Automática Multi-cuenta) */}
+      <EbayAccountsModal
+        open={showEbayApiModal}
+        onClose={() => {
+          setShowEbayApiModal(false);
+          setEbayOauthBanner('');
+        }}
+        oauthBanner={ebayOauthBanner}
+      />
 
       {/* MODAL: Instrucciones y Descarga de la Extensión de Chrome */}
       <ExtensionInstallModal
@@ -3561,6 +3710,15 @@ export default function ComprasEbay() {
             label: 'Imprimir / Exportar PDF',
             icon: Printer,
             onClick: handlePrintReport,
+          },
+          {
+            key: 'ebay_api',
+            label: 'Cuentas eBay (API)',
+            icon: KeyRound,
+            onClick: () => {
+              setEbayOauthBanner('');
+              setShowEbayApiModal(true);
+            },
           },
           {
             key: 'extension',

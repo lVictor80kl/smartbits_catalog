@@ -134,6 +134,11 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // Colección de CONFIGURACIÓN DE INTEGRACIONES (Solo backend / Admin SDK)
+    match /config_integraciones/{docId} {
+      allow read, write: if false;
+    }
+
     // Denegar todo lo demás por defecto
     match /{document=**} {
       allow read, write: if false;
