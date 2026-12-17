@@ -39,7 +39,7 @@ export default function ComprasEbay() {
   const [trackings, setTrackings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
-  const [filterEstado, setFilterEstado] = useState('prioridad'); // 'prioridad' | 'todos' | 'pendientes' | 'sin_tracking_usa' | 'sin_prealerta' | 'en_usa' | 'en_vzla' | 'en_taller' | 'disponibles' | 'coming_soon' | 'descartados'
+  const [filterEstado, setFilterEstado] = useState('prioridad'); // 'prioridad' | 'todos' | 'pendientes' | 'sin_tracking_usa' | 'sin_prealerta' | 'retirada_sin_flete' | 'en_usa' | 'en_vzla' | 'en_taller' | 'disponibles' | 'coming_soon' | 'descartados'
 
   // Modales
   const [showHelpModal, setShowHelpModal] = useState(false);
@@ -448,12 +448,20 @@ export default function ComprasEbay() {
     !evalStatus.isDisponible
   );
 
+  // Regla única para "Retirada sin Flete" (ya está en taller o retirada/entregada, pero no se ha añadido el pago del envío)
+  const esRetiradaSinFlete = (evalStatus) => Boolean(
+    evalStatus.isEnTaller &&
+    !evalStatus.tieneEnvio
+  );
+
   // Prioridad operativa para clasificación:
   // 1: Sin agregar a inventario
   // 2: Sin prealertar (tiene tracking USA pero no prealertado)
+  // 2.1: Retirada / En taller sin flete (sin pago de envío registrado)
+  // 2.5: En inventario esperando tracking
   // 3: Tránsito a Casillero (en camino a Miami)
   // 4: Tránsito a Vzla (en casillero / viaje a VZLA)
-  // 5: Ya en el taller
+  // 5: Ya en el taller (con flete registrado)
   const getItemPriority = (item, invObj, trk) => {
     const evalStatus = evaluarEstadoLogisticoItem(item, invObj, trk);
 
@@ -462,6 +470,8 @@ export default function ComprasEbay() {
     if (!evalStatus.hasInv) return 1; // 1° Sin Inventario
     // 2° Sin Prealertar: SOLO si tiene tracking USA y NO está prealertado, NI tiene guía VZLA, NI ha sido recibido en Liberty/Taller
     if (esSinPrealerta(evalStatus)) return 2;
+    // 2.1° Retirada / En taller pero sin pago de envío registrado
+    if (esRetiradaSinFlete(evalStatus)) return 2.1;
     if (evalStatus.isEnTaller) return 5; // 5° En taller (en preparación)
     if (evalStatus.isEnVzla) return 4; // 4° Tránsito a VZLA (recibido en Miami o en camino a Vzla)
     if (evalStatus.isEnUsa) return 3; // 3° Tránsito a Casillero (en camino a Miami)
@@ -480,6 +490,7 @@ export default function ComprasEbay() {
     let sinInventarioCount = 0;
     let sinTrackingUsaCount = 0;
     let sinPrealertaCount = 0;
+    let retiradaSinFleteCount = 0;
 
     compras.forEach(item => {
       if (item.estado === 'descartado') return;
@@ -490,6 +501,7 @@ export default function ComprasEbay() {
       if (!evalStatus.hasInv) sinInventarioCount++;
       if (esSinTrackingUsa(evalStatus)) sinTrackingUsaCount++;
       if (esSinPrealerta(evalStatus)) sinPrealertaCount++;
+      if (esRetiradaSinFlete(evalStatus)) retiradaSinFleteCount++;
 
       // En taller solo cuenta equipos en preparación (si ya están disponibles o vendidos, ya salieron del taller)
       if (evalStatus.isEnTaller) {
@@ -513,6 +525,7 @@ export default function ComprasEbay() {
       sinInventario: sinInventarioCount,
       sinTrackingUsa: sinTrackingUsaCount,
       sinPrealerta: sinPrealertaCount,
+      retiradaSinFlete: retiradaSinFleteCount,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [compras, laptops, componentes, trackings]);
@@ -541,6 +554,8 @@ export default function ComprasEbay() {
           if (!esSinTrackingUsa(evalStatus)) return false;
         } else if (filterEstado === 'sin_prealerta') {
           if (!esSinPrealerta(evalStatus)) return false;
+        } else if (filterEstado === 'retirada_sin_flete') {
+          if (!esRetiradaSinFlete(evalStatus)) return false;
         } else if (filterEstado === 'en_usa') {
           if (!evalStatus.isEnUsa) return false;
         } else if (filterEstado === 'en_vzla') {
@@ -1961,10 +1976,11 @@ export default function ComprasEbay() {
         {/* Selector compacto con lista de checks en móvil (md:hidden) */}
         {(() => {
           const mobileFilterOptions = [
-            { id: 'prioridad', label: 'Prioridad Operativa', count: metrics.sinInventario + metrics.sinPrealerta, dot: 'bg-rose-500' },
+            { id: 'prioridad', label: 'Prioridad Operativa', count: metrics.sinInventario + metrics.sinPrealerta + metrics.retiradaSinFlete, dot: 'bg-rose-500' },
             { id: 'sin_inventario', label: 'Sin Inventario', count: metrics.sinInventario, dot: 'bg-rose-500' },
             { id: 'sin_tracking_usa', label: 'Sin Tracking USA', count: metrics.sinTrackingUsa, dot: 'bg-blue-500' },
             { id: 'sin_prealerta', label: 'Sin Prealerta', count: metrics.sinPrealerta, dot: 'bg-amber-500' },
+            { id: 'retirada_sin_flete', label: 'Retirada sin Flete', count: metrics.retiradaSinFlete, dot: 'bg-orange-500' },
             { id: 'en_usa', label: 'Tránsito a Casillero', count: metrics.enUsa, dot: 'bg-amber-400' },
             { id: 'en_vzla', label: 'Tránsito a Vzla', count: metrics.enVzla, dot: 'bg-sky-500' },
             { id: 'en_taller', label: 'En Taller', count: metrics.yaEnTaller, dot: 'bg-emerald-500' },
@@ -2045,13 +2061,13 @@ export default function ComprasEbay() {
             }`}
           >
             <span>Prioridad Operativa</span>
-            {(metrics.sinInventario > 0 || metrics.sinPrealerta > 0) && (
+            {(metrics.sinInventario > 0 || metrics.sinPrealerta > 0 || metrics.retiradaSinFlete > 0) && (
               <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
                 filterEstado === 'prioridad'
                   ? 'bg-white/20 text-white dark:bg-black/20 dark:text-slate-950'
                   : 'bg-rose-500 text-white'
               }`}>
-                {metrics.sinInventario + metrics.sinPrealerta}
+                {metrics.sinInventario + metrics.sinPrealerta + metrics.retiradaSinFlete}
               </span>
             )}
           </button>
@@ -2096,6 +2112,20 @@ export default function ComprasEbay() {
             <span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
             <span>Sin Prealerta</span>
             <span className="text-[11px] font-mono opacity-80">({metrics.sinPrealerta})</span>
+          </button>
+
+          {/* 4.5 Retirada sin Flete */}
+          <button
+            onClick={() => setFilterEstado('retirada_sin_flete')}
+            className={`px-2.5 py-1.5 text-xs font-medium rounded-lg transition-all flex items-center gap-1.5 ${
+              filterEstado === 'retirada_sin_flete'
+                ? 'bg-orange-600 text-white font-semibold shadow-2xs'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <span className={`w-1.5 h-1.5 rounded-full ${filterEstado === 'retirada_sin_flete' ? 'bg-white' : 'bg-orange-500'}`}></span>
+            <span>Retirada sin Flete</span>
+            <span className="text-[11px] font-mono opacity-80">({metrics.retiradaSinFlete})</span>
           </button>
 
           {/* 4. Tránsito a Casillero */}

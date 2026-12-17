@@ -610,6 +610,7 @@ export function evaluarEstadoLogisticoItem(item = {}, invObj = null, trkDoc = nu
     isEnTaller,
     isEnVzla,
     isEnUsa,
+    tieneEnvio,
     hasTrackingUsa: Boolean(trackingUsa),
     hasTrackingVzla: Boolean(trackingVzla),
     isPrealerted,
