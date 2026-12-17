@@ -46,6 +46,7 @@ export default function VentasNotas() {
 
   const [ventas, setVentas] = useState([]);
   const [laptopsDisponibles, setLaptopsDisponibles] = useState([]);
+  const [postventaMap, setPostventaMap] = useState({ porVenta: {}, porLaptop: {}, porComponente: {} });
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('');
 
@@ -67,19 +68,41 @@ export default function VentasNotas() {
     setLoading(true);
     try {
       let qVentas;
+      let qGastosOp;
       if (corte?.fecha_corte) {
         const fechaCorte = corte.fecha_corte_js || corte.fecha_corte.toDate();
         qVentas = query(collection(db, 'ventas'), where('fecha', '>=', fechaCorte), orderBy('fecha', 'desc'));
+        qGastosOp = query(collection(db, 'gastos_operativos'), where('fecha', '>=', fechaCorte));
       } else {
         qVentas = query(collection(db, 'ventas'), orderBy('fecha', 'desc'));
+        qGastosOp = query(collection(db, 'gastos_operativos'));
       }
 
-      const snap = await getDocs(qVentas);
-      setVentas(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+      const [snap, snapGastos, snapL] = await Promise.all([
+        getDocs(qVentas),
+        getDocs(qGastosOp),
+        getDocs(query(collection(db, 'laptops'), where('disponibilidad', '==', 'Disponible'))),
+      ]);
 
-      const qLaptops = query(collection(db, 'laptops'), where('disponibilidad', '==', 'Disponible'));
-      const snapL = await getDocs(qLaptops);
+      setVentas(snap.docs.map(d => ({ id: d.id, ...d.data() })));
       setLaptopsDisponibles(snapL.docs.map(d => ({ id: d.id, ...d.data() })));
+
+      const porVenta = {};
+      const porLaptop = {};
+      const porComponente = {};
+      snapGastos.docs.forEach(d => {
+        const g = d.data();
+        const monto = Number(g.monto) || 0;
+        if (!(monto > 0)) return;
+        if (g.venta_id) {
+          porVenta[g.venta_id] = (porVenta[g.venta_id] || 0) + monto;
+        } else if (g.laptop_id) {
+          porLaptop[g.laptop_id] = (porLaptop[g.laptop_id] || 0) + monto;
+        } else if (g.componente_id) {
+          porComponente[g.componente_id] = (porComponente[g.componente_id] || 0) + monto;
+        }
+      });
+      setPostventaMap({ porVenta, porLaptop, porComponente });
     } catch (e) {
       console.error("Error al cargar ventas:", e);
     }
@@ -90,9 +113,23 @@ export default function VentasNotas() {
     fetchData();
   }, [corte]);
 
+  const getGastoPostventa = (item) => {
+    if (!item) return 0;
+    let total = 0;
+    if (item.id && postventaMap.porVenta[item.id]) total += postventaMap.porVenta[item.id];
+    if (item.laptopId && postventaMap.porLaptop[item.laptopId]) total += postventaMap.porLaptop[item.laptopId];
+    if (item.componenteId && postventaMap.porComponente[item.componenteId]) total += postventaMap.porComponente[item.componenteId];
+    return Math.round(total * 100) / 100;
+  };
+
+  const getGananciaNeta = (item) => {
+    if (item?.ganancia == null) return null;
+    return Math.round((Number(item.ganancia) - getGastoPostventa(item)) * 100) / 100;
+  };
+
   // Exportar CSV
   const exportCSV = () => {
-    const headers = ['Fecha', 'Nota', 'Cliente', 'Cedula', 'Telefono', 'Equipo', 'Venta USD', 'Ganancia USD'];
+    const headers = ['Fecha', 'Nota', 'Cliente', 'Cedula', 'Telefono', 'Equipo', 'Venta USD', 'Gasto Postventa USD', 'Ganancia Neta USD'];
     const rows = filtered.map(v => [
       v.fecha ? new Date(v.fecha.toDate()).toLocaleDateString() : '',
       `"${v.noteNumber || 'S/N'}"`,
@@ -101,7 +138,8 @@ export default function VentasNotas() {
       `"${v.cliente?.telefono || ''}"`,
       `"${v.marca || ''} ${v.modelo || ''}"`,
       v.precio_venta_usd || 0,
-      v.ganancia || 0
+      getGastoPostventa(v),
+      getGananciaNeta(v) ?? 0
     ]);
     const csvContent = [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -906,9 +944,28 @@ export default function VentasNotas() {
 
                       <div className="text-right">
                         <span className="text-[10px] uppercase font-bold text-slate-400 block">Ganancia</span>
-                        <span className="font-extrabold text-sm text-emerald-600 tabular-nums">
-                          {item.ganancia != null ? `+$${Number(item.ganancia).toFixed(2)}` : '—'}
-                        </span>
+                        {(() => {
+                          const postventa = getGastoPostventa(item);
+                          const gananciaNeta = getGananciaNeta(item);
+                          if (gananciaNeta == null) {
+                            return <span className="font-extrabold text-sm text-slate-400 tabular-nums">—</span>;
+                          }
+                          return (
+                            <>
+                              <span className={`font-extrabold text-sm tabular-nums ${gananciaNeta < 0 ? 'text-red-500' : 'text-emerald-600'}`}>
+                                {gananciaNeta >= 0 ? `+$${gananciaNeta.toFixed(2)}` : `-$${Math.abs(gananciaNeta).toFixed(2)}`}
+                              </span>
+                              {postventa > 0 && (
+                                <span
+                                  className="block text-[10px] font-bold text-amber-600 dark:text-amber-400 tabular-nums"
+                                  title={`Ganancia inicial: $${Number(item.ganancia).toFixed(2)} — Gastos postventa: -$${postventa.toFixed(2)}`}
+                                >
+                                  -${postventa.toFixed(2)} postventa
+                                </span>
+                              )}
+                            </>
+                          );
+                        })()}
                       </div>
                     </div>
                   </div>
@@ -958,8 +1015,29 @@ export default function VentasNotas() {
                         </div>
                       ) : null}
                     </td>
-                    <td className="px-5 py-4 text-right font-bold text-emerald-600">
-                      {item.ganancia != null ? `+$${Number(item.ganancia).toFixed(2)}` : '—'}
+                    <td className="px-5 py-4 text-right font-bold">
+                      {(() => {
+                        const postventa = getGastoPostventa(item);
+                        const gananciaNeta = getGananciaNeta(item);
+                        if (gananciaNeta == null) {
+                          return <span className="text-slate-400">—</span>;
+                        }
+                        return (
+                          <div>
+                            <span className={`tabular-nums ${gananciaNeta < 0 ? 'text-red-500' : 'text-emerald-600'}`}>
+                              {gananciaNeta >= 0 ? `+$${gananciaNeta.toFixed(2)}` : `-$${Math.abs(gananciaNeta).toFixed(2)}`}
+                            </span>
+                            {postventa > 0 && (
+                              <div
+                                className="text-[10px] font-bold text-amber-600 dark:text-amber-400 tabular-nums mt-0.5"
+                                title={`Ganancia inicial: $${Number(item.ganancia).toFixed(2)} — Gastos postventa: -$${postventa.toFixed(2)}`}
+                              >
+                                -${postventa.toFixed(2)} postventa
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td className="px-5 py-4 text-center">
                       {(() => {
