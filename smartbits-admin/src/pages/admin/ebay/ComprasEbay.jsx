@@ -23,6 +23,7 @@ import {
 import GastosAdicionalesModal from '../../../components/GastosAdicionalesModal';
 import { syncTrackingFromEbay } from '../../../utils/syncTrackingFromEbay';
 import { tieneEnvioPagado } from '../../../utils/costos';
+import { useCuentasCaja } from '../../../utils/useCuentasCaja';
 import { sincronizarTrackingsConCouriers } from '../../../services/trackingService';
 import ExtensionInstallModal from '../../../components/ExtensionInstallModal';
 import EbayAccountsModal from '../../../components/EbayAccountsModal';
@@ -32,6 +33,7 @@ import ActionSheet from '../../../components/ui/ActionSheet';
 
 export default function ComprasEbay() {
   const navigate = useNavigate();
+  const { tasas } = useCuentasCaja();
   const [compras, setCompras] = useState([]);
   const [showMobileKpis, setShowMobileKpis] = useState(false);
   const [showMobileFilterList, setShowMobileFilterList] = useState(false);
@@ -2500,6 +2502,10 @@ export default function ComprasEbay() {
             const courierVzlaConfig = getCourierVzlaConfig(courierVzla);
             const zoomTrackingUrl = trkDoc?.zoom_tracking_url || item.zoom_tracking_url || '';
             const trackingUrlVzla = trackingVzla ? getTrackingUrlVzla(courierVzla, trackingVzla, zoomTrackingUrl) : null;
+            const zoomCostoBcv = Number(trkDoc?.zoom_costo_bcv_usd || item.zoom_costo_bcv_usd || invObj?.item?.zoom_costo_bcv_usd || 0);
+            const zoomPagado = Boolean(trkDoc?.zoom_pagado ?? item.zoom_pagado);
+            const tasaBcvUsd = Number(tasas?.bcv_usd || 0);
+            const zoomCostoBs = zoomCostoBcv > 0 && tasaBcvUsd > 0 ? Math.round(zoomCostoBcv * tasaBcvUsd * 100) / 100 : 0;
 
             // Evaluación de Estado Logístico Centralizada
             const evalStatus = evaluarEstadoLogisticoItem(item, invObj, trkDoc);
@@ -3155,6 +3161,23 @@ export default function ComprasEbay() {
                               <span className="px-1 py-0.2 text-[9px] font-semibold rounded bg-purple-50 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300 border border-purple-200 dark:border-purple-800 flex items-center gap-0.5" title="Guía detectada automáticamente">
                                 <Sparkles className="w-2 h-2" />
                                 <span>Auto</span>
+                              </span>
+                            )}
+                            {courierVzla === 'zoom' && zoomCostoBcv > 0 && (
+                              <span
+                                className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-mono font-semibold rounded border ${
+                                  zoomPagado
+                                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                                    : 'bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+                                }`}
+                                title={`Costo de envío Casilleros Zoom: $${zoomCostoBcv.toFixed(2)} BCV${zoomCostoBs > 0 ? ` (~Bs ${zoomCostoBs.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})` : ''} • ${zoomPagado ? 'Pagado' : 'Pendiente de pago'}`}
+                              >
+                                <DollarSign className="w-2.5 h-2.5 shrink-0" />
+                                <span>
+                                  BCV ${zoomCostoBcv.toFixed(2)}
+                                  {zoomCostoBs > 0 ? ` · Bs ${zoomCostoBs.toLocaleString('es-VE', { maximumFractionDigits: 0 })}` : ''}
+                                  {zoomPagado ? ' ✓' : ''}
+                                </span>
                               </span>
                             )}
                           </div>

@@ -5,6 +5,7 @@ import { parseEbayAuctionUrl } from './api/subastas/_ebayParser.js'
 import { sendAuctionNotification } from './api/subastas/_whatsapp.js'
 import { runSubastasAlertsCheck } from './api/subastas/_alertsEngine.js'
 import { queryZoomOfficialApi } from './api/zoom/_zoomApi.js'
+import { renderZoomTrackingHtml } from './api/zoom/view.js'
 import { authorizeAdminOrCron } from './api/ebay/_firestoreRest.js'
 import {
   buildEbayAuthorizeUrl,
@@ -258,6 +259,19 @@ function zoomProxyPlugin() {
             res.statusCode = 200;
             res.setHeader('Content-Type', 'application/json');
             return res.end(JSON.stringify(result));
+          }
+
+          if (parsedUrl.pathname === '/api/zoom/view') {
+            const guide = String(parsedUrl.searchParams.get('guide') || parsedUrl.searchParams.get('guia') || '').trim();
+            if (!guide) {
+              res.statusCode = 400;
+              res.setHeader('Content-Type', 'text/html; charset=utf-8');
+              return res.end('<h1>Falta el parámetro ?guide=</h1>');
+            }
+            const result = await queryZoomOfficialApi(guide);
+            res.statusCode = 200;
+            res.setHeader('Content-Type', 'text/html; charset=utf-8');
+            return res.end(renderZoomTrackingHtml(guide, result));
           }
 
           return next();

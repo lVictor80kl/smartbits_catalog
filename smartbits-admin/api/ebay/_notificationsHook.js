@@ -72,13 +72,16 @@ export function buildInventoryAdminUrl(item = {}, env = process.env) {
   return `${base}/admin/compras-ebay`;
 }
 
-function buildCourierTrackingUrl(courier, trackingVzla, customZoomUrl = '') {
+function buildCourierTrackingUrl(courier, trackingVzla, customZoomUrl = '', env = process.env) {
   const clean = String(trackingVzla || '').trim();
   if (courier === 'liberty' && clean) {
     return `https://iqpack.libertyexpress.com/Tracking?nGuia=${encodeURIComponent(clean)}`;
   }
   if (courier === 'zoom') {
     if (customZoomUrl && customZoomUrl.startsWith('https://')) return customZoomUrl;
+    if (clean) {
+      return `${getAdminBaseUrl(env)}/api/zoom/view?guide=${encodeURIComponent(clean)}`;
+    }
     return 'https://casilleros.zoom.red/portal/getTracking';
   }
   return null;
@@ -111,7 +114,7 @@ export function buildDisponibleAgenciaTelegramPayload(ev, env = process.env, cus
 
   const invUrl = buildInventoryAdminUrl(primaryItem, env);
   const ebayUrl = primaryItem.ebayUrl || '';
-  const trackUrl = buildCourierTrackingUrl(ev.courier, ev.trackingVzla, ev.zoomTrackingUrl);
+  const trackUrl = buildCourierTrackingUrl(ev.courier, ev.trackingVzla, ev.zoomTrackingUrl, env);
 
   const template =
     typeof customTemplate === 'string' && customTemplate.trim()
