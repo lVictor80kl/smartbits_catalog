@@ -17,7 +17,7 @@ import {
   getTrackingUrlUsa, COURIERS_USA,
   getTrackingUrlVzla, getCourierVzlaConfig, COURIERS_VZLA,
   ESTADOS_TRACKING, getEstadoConfig,
-  normalizarEstadoTracking, esEstadoEntregado, formatTrackingDate,
+  normalizarEstadoTracking, esEstadoEntregado, esEstadoDisponibleRetiro, formatTrackingDate,
   evaluarEstadoLogisticoItem, inferirEstadoAnteriorTaller
 } from '../../../utils/couriers';
 import GastosAdicionalesModal from '../../../components/GastosAdicionalesModal';
@@ -500,6 +500,17 @@ export default function ComprasEbay() {
     !evalStatus.tieneEnvio
   );
 
+  // Regla única para "Disponible para retiro" (en agencia/sucursal Zoom o Liberty listo para recoger)
+  const esDisponibleParaRetiro = (evalStatus, trkDoc = null) => Boolean(
+    !evalStatus.isEnTaller &&
+    !evalStatus.isDisponible &&
+    !evalStatus.isVendido &&
+    (
+      trkDoc?.estado === 'disponible_agencia' ||
+      esEstadoDisponibleRetiro(evalStatus.vzlaUltimoEstado)
+    )
+  );
+
   // Prioridad operativa para clasificación:
   // 0: Sin pagar en eBay (Awaiting Payment) — máxima urgencia
   // 1: Sin agregar a inventario
@@ -539,6 +550,7 @@ export default function ComprasEbay() {
     let sinInventarioCount = 0;
     let sinTrackingUsaCount = 0;
     let sinPrealertaCount = 0;
+    let disponibleRetiroCount = 0;
     let retiradaSinFleteCount = 0;
 
     compras.forEach(item => {
@@ -551,6 +563,7 @@ export default function ComprasEbay() {
       if (!evalStatus.hasInv) sinInventarioCount++;
       if (esSinTrackingUsa(evalStatus, item)) sinTrackingUsaCount++;
       if (esSinPrealerta(evalStatus)) sinPrealertaCount++;
+      if (esDisponibleParaRetiro(evalStatus, trk)) disponibleRetiroCount++;
       if (esRetiradaSinFlete(evalStatus)) retiradaSinFleteCount++;
 
       // En taller solo cuenta equipos en preparación (si ya están disponibles o vendidos, ya salieron del taller)
@@ -576,6 +589,7 @@ export default function ComprasEbay() {
       sinInventario: sinInventarioCount,
       sinTrackingUsa: sinTrackingUsaCount,
       sinPrealerta: sinPrealertaCount,
+      disponibleRetiro: disponibleRetiroCount,
       retiradaSinFlete: retiradaSinFleteCount,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -607,6 +621,8 @@ export default function ComprasEbay() {
           if (!esSinTrackingUsa(evalStatus, item)) return false;
         } else if (filterEstado === 'sin_prealerta') {
           if (!esSinPrealerta(evalStatus)) return false;
+        } else if (filterEstado === 'disponible_retiro') {
+          if (!esDisponibleParaRetiro(evalStatus, trk)) return false;
         } else if (filterEstado === 'retirada_sin_flete') {
           if (!esRetiradaSinFlete(evalStatus)) return false;
         } else if (filterEstado === 'en_usa') {
@@ -2140,6 +2156,7 @@ export default function ComprasEbay() {
             { id: 'sin_inventario', label: 'Sin Inventario', count: metrics.sinInventario, dot: 'bg-rose-500' },
             { id: 'sin_tracking_usa', label: 'Sin Tracking USA', count: metrics.sinTrackingUsa, dot: 'bg-blue-500' },
             { id: 'sin_prealerta', label: 'Sin Prealerta', count: metrics.sinPrealerta, dot: 'bg-amber-500' },
+            { id: 'disponible_retiro', label: 'Disponible para retiro', count: metrics.disponibleRetiro, dot: 'bg-teal-500' },
             { id: 'retirada_sin_flete', label: 'Retirada sin Flete', count: metrics.retiradaSinFlete, dot: 'bg-orange-500' },
             { id: 'en_usa', label: 'Tránsito a Casillero', count: metrics.enUsa, dot: 'bg-amber-400' },
             { id: 'en_vzla', label: 'Tránsito a Vzla', count: metrics.enVzla, dot: 'bg-sky-500' },
@@ -2293,6 +2310,22 @@ export default function ComprasEbay() {
             <span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
             <span>Sin Prealerta</span>
             <span className="text-[11px] font-mono opacity-80">({metrics.sinPrealerta})</span>
+          </button>
+
+          {/* 4.2 Disponible para retiro */}
+          <button
+            onClick={() => setFilterEstado('disponible_retiro')}
+            className={`px-2.5 py-1.5 text-xs font-medium rounded-lg transition-all flex items-center gap-1.5 ${
+              filterEstado === 'disponible_retiro'
+                ? 'bg-teal-600 text-white font-semibold shadow-2xs'
+                : metrics.disponibleRetiro > 0
+                  ? 'text-teal-800 dark:text-teal-200 bg-teal-50/80 dark:bg-teal-950/50 border border-teal-200 dark:border-teal-800 hover:bg-teal-100 dark:hover:bg-teal-950'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <span className={`w-1.5 h-1.5 rounded-full ${filterEstado === 'disponible_retiro' ? 'bg-white' : 'bg-teal-500'}`}></span>
+            <span>Disponible para retiro</span>
+            <span className="text-[11px] font-mono opacity-80">({metrics.disponibleRetiro})</span>
           </button>
 
           {/* 4.5 Retirada sin Flete */}
