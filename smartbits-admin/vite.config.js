@@ -5,7 +5,7 @@ import { parseEbayAuctionUrl } from './api/subastas/_ebayParser.js'
 import { sendAuctionNotification } from './api/subastas/_whatsapp.js'
 import { runSubastasAlertsCheck } from './api/subastas/_alertsEngine.js'
 import { queryZoomOfficialApi } from './api/zoom/_zoomApi.js'
-import { renderZoomTrackingHtml } from './api/zoom/view.js'
+import { renderZoomTrackingHtml } from './api/zoom/query.js'
 import { authorizeAdminOrCron } from './api/ebay/_firestoreRest.js'
 import {
   buildEbayAuthorizeUrl,
@@ -256,22 +256,15 @@ function zoomProxyPlugin() {
             }
 
             const result = await queryZoomOfficialApi(cleanGuide);
+            const isHtmlView = parsedUrl.searchParams.get('view') === '1' || parsedUrl.searchParams.get('format') === 'html';
+            if (isHtmlView) {
+              res.statusCode = 200;
+              res.setHeader('Content-Type', 'text/html; charset=utf-8');
+              return res.end(renderZoomTrackingHtml(cleanGuide, result));
+            }
             res.statusCode = 200;
             res.setHeader('Content-Type', 'application/json');
             return res.end(JSON.stringify(result));
-          }
-
-          if (parsedUrl.pathname === '/api/zoom/view') {
-            const guide = String(parsedUrl.searchParams.get('guide') || parsedUrl.searchParams.get('guia') || '').trim();
-            if (!guide) {
-              res.statusCode = 400;
-              res.setHeader('Content-Type', 'text/html; charset=utf-8');
-              return res.end('<h1>Falta el parámetro ?guide=</h1>');
-            }
-            const result = await queryZoomOfficialApi(guide);
-            res.statusCode = 200;
-            res.setHeader('Content-Type', 'text/html; charset=utf-8');
-            return res.end(renderZoomTrackingHtml(guide, result));
           }
 
           return next();
@@ -466,16 +459,56 @@ function ebayProxyPlugin(env) {
             return res.end(JSON.stringify({ success: true, ...sanitizeAccountsForUi(config) }));
           }
 
-          if (parsedUrl.pathname === '/api/ebay/telegram-config') {
+          if (parsedUrl.pathname === '/api/ebay/telegram') {
             const auth = await authorizeAdminOrCron(fakeReq, mergedEnv, { allowCron: false });
             if (!auth.authorized) {
               res.statusCode = 401;
               res.setHeader('Content-Type', 'application/json');
               return res.end(JSON.stringify({ success: false, error: 'Sesión de administrador requerida.' }));
             }
+            if (req.method === 'POST') {
+              const tipo = jsonBody.tipo === 'nuevo_tracking_sin_prealertar' ? 'nuevo_tracking_sin_prealertar' : 'disponible_agencia';
+              const courier = jsonBody.courier === 'liberty' ? 'liberty' : 'zoom';
+              const plantilla = typeof jsonBody.plantilla === 'string' && jsonBody.plantilla.trim() ? jsonBody.plantilla : null;
+              const built = tipo === 'nuevo_tracking_sin_prealertar'
+                ? buildNuevoTrackingTelegramPayload({
+                    tipo,
+                    trackingUsa: '1Z999AA10123456784',
+                    courierUsa: 'ups',
+                    orderId: '11-22334-55667',
+                    titulo: 'Lenovo ThinkPad T14 Gen 2 i5 16GB (Prueba)',
+                    ebayUrl: 'https://www.ebay.com/itm/123456789012',
+                    cuentaEbay: 'Ysmael',
+                  }, mergedEnv, plantilla)
+                : buildDisponibleAgenciaTelegramPayload({
+                    tipo,
+                    courier,
+                    trackingVzla: courier === 'zoom' ? '1319998887' : 'WR01-502771879',
+                    sucursal: courier === 'zoom' ? 'Oficina Zoom Destino' : 'Sucursal Liberty Express',
+                    costoBcvUsd: courier === 'zoom' ? 28.5 : null,
+                    pagoCompleto: false,
+                    items: [{
+                      nombreInventario: 'Dell Latitude 5420 (Prueba)',
+                      inventarioId: 'ejemplo_laptop_id',
+                      tipoInventario: 'laptop',
+                      ebayUrl: 'https://www.ebay.com/itm/123456789012',
+                      orderId: '11-22334-55667',
+                      cuentaEbay: 'Ysmael',
+                    }],
+                  }, mergedEnv, plantilla);
+              const tgRes = await sendLogisticsTelegramMessage({
+                botToken: mergedEnv.TELEGRAM_LOGISTICA_BOT_TOKEN,
+                chatId: mergedEnv.TELEGRAM_LOGISTICA_CHAT_ID,
+                htmlText: built.htmlText,
+                replyMarkup: built.replyMarkup,
+              });
+              res.statusCode = tgRes.success ? 200 : tgRes.status || 400;
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(JSON.stringify(tgRes));
+            }
             const cfg = await loadEbayConfig(mergedEnv);
             const current = { ...DEFAULT_TELEGRAM_LOGISTICA_CONFIG, ...(cfg.telegramConfig || {}) };
-            if (req.method === 'PUT' || req.method === 'POST') {
+            if (req.method === 'PUT') {
               const updated = {
                 enabledDisponible: jsonBody.enabledDisponible !== undefined ? Boolean(jsonBody.enabledDisponible) : current.enabledDisponible,
                 enabledNuevoTracking: jsonBody.enabledNuevoTracking !== undefined ? Boolean(jsonBody.enabledNuevoTracking) : current.enabledNuevoTracking,
@@ -495,53 +528,6 @@ function ebayProxyPlugin(env) {
               telegramConfig: current,
               botConfigured: Boolean((mergedEnv.TELEGRAM_LOGISTICA_BOT_TOKEN || '').trim() && (mergedEnv.TELEGRAM_LOGISTICA_CHAT_ID || '').trim()),
             }));
-          }
-
-          if (parsedUrl.pathname === '/api/ebay/test-telegram') {
-            const auth = await authorizeAdminOrCron(fakeReq, mergedEnv, { allowCron: false });
-            if (!auth.authorized) {
-              res.statusCode = 401;
-              res.setHeader('Content-Type', 'application/json');
-              return res.end(JSON.stringify({ success: false, error: 'Sesión de administrador requerida.' }));
-            }
-            const tipo = jsonBody.tipo === 'nuevo_tracking_sin_prealertar' ? 'nuevo_tracking_sin_prealertar' : 'disponible_agencia';
-            const courier = jsonBody.courier === 'liberty' ? 'liberty' : 'zoom';
-            const plantilla = typeof jsonBody.plantilla === 'string' && jsonBody.plantilla.trim() ? jsonBody.plantilla : null;
-            const built = tipo === 'nuevo_tracking_sin_prealertar'
-              ? buildNuevoTrackingTelegramPayload({
-                  tipo,
-                  trackingUsa: '1Z999AA10123456784',
-                  courierUsa: 'ups',
-                  orderId: '11-22334-55667',
-                  titulo: 'Lenovo ThinkPad T14 Gen 2 i5 16GB (Prueba)',
-                  ebayUrl: 'https://www.ebay.com/itm/123456789012',
-                  cuentaEbay: 'Socio',
-                }, mergedEnv, plantilla)
-              : buildDisponibleAgenciaTelegramPayload({
-                  tipo,
-                  courier,
-                  trackingVzla: courier === 'zoom' ? '1319998887' : 'WR01-502771879',
-                  sucursal: courier === 'zoom' ? 'Oficina Zoom Destino' : 'Sucursal Liberty Express',
-                  costoBcvUsd: courier === 'zoom' ? 28.5 : null,
-                  pagoCompleto: false,
-                  items: [{
-                    nombreInventario: 'Dell Latitude 5420 (Prueba)',
-                    inventarioId: 'ejemplo_laptop_id',
-                    tipoInventario: 'laptop',
-                    ebayUrl: 'https://www.ebay.com/itm/123456789012',
-                    orderId: '11-22334-55667',
-                    cuentaEbay: 'Socio',
-                  }],
-                }, mergedEnv, plantilla);
-            const tgRes = await sendLogisticsTelegramMessage({
-              botToken: mergedEnv.TELEGRAM_LOGISTICA_BOT_TOKEN,
-              chatId: mergedEnv.TELEGRAM_LOGISTICA_CHAT_ID,
-              htmlText: built.htmlText,
-              replyMarkup: built.replyMarkup,
-            });
-            res.statusCode = tgRes.success ? 200 : tgRes.status || 400;
-            res.setHeader('Content-Type', 'application/json');
-            return res.end(JSON.stringify(tgRes));
           }
 
           if (parsedUrl.pathname === '/api/ebay/sync-all') {

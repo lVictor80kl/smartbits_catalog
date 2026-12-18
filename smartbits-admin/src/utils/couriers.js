@@ -125,7 +125,7 @@ export function getTrackingUrlVzla(courierId, trackingNum, customUrl = '') {
         return cleanCustom;
       }
       if (!num) return null;
-      return `/api/zoom/view?guide=${encodeURIComponent(num)}`;
+      return `/api/zoom/query?guide=${encodeURIComponent(num)}&view=1`;
     case 'tealca':
       if (!num) return null;
       return `https://www.tealca.com/rastreo/?guia=${encodeURIComponent(num)}`;

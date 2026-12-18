@@ -80,7 +80,7 @@ function buildCourierTrackingUrl(courier, trackingVzla, customZoomUrl = '', env 
   if (courier === 'zoom') {
     if (customZoomUrl && customZoomUrl.startsWith('https://')) return customZoomUrl;
     if (clean) {
-      return `${getAdminBaseUrl(env)}/api/zoom/view?guide=${encodeURIComponent(clean)}`;
+      return `${getAdminBaseUrl(env)}/api/zoom/query?guide=${encodeURIComponent(clean)}&view=1`;
     }
     return 'https://casilleros.zoom.red/portal/getTracking';
   }

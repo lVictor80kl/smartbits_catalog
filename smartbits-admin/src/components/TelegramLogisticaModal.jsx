@@ -91,7 +91,7 @@ export default function TelegramLogisticaModal({ open, onClose }) {
     setFeedback(null);
     try {
       const headers = await getAdminAuthHeaders();
-      const resp = await fetch('/api/ebay/telegram-config', { headers });
+      const resp = await fetch('/api/ebay/telegram', { headers });
       const data = await resp.json();
       if (!resp.ok || !data.success) {
         throw new Error(data.error || `Error HTTP ${resp.status}`);
@@ -145,7 +145,7 @@ export default function TelegramLogisticaModal({ open, onClose }) {
     setFeedback(null);
     try {
       const headers = await getAdminAuthHeaders();
-      const resp = await fetch('/api/ebay/telegram-config', {
+      const resp = await fetch('/api/ebay/telegram', {
         method: 'PUT',
         headers,
         body: JSON.stringify(draft),
@@ -167,7 +167,7 @@ export default function TelegramLogisticaModal({ open, onClose }) {
     setFeedback(null);
     try {
       const headers = await getAdminAuthHeaders();
-      const resp = await fetch('/api/ebay/test-telegram', {
+      const resp = await fetch('/api/ebay/telegram', {
         method: 'POST',
         headers,
         body: JSON.stringify({

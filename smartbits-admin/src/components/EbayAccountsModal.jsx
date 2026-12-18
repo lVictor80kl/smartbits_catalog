@@ -126,7 +126,7 @@ export default function EbayAccountsModal({ open, onClose, oauthBanner = '' }) {
     setTelegramMsg('');
     try {
       const headers = await getAdminAuthHeaders();
-      const resp = await fetch('/api/ebay/test-telegram', {
+      const resp = await fetch('/api/ebay/telegram', {
         method: 'POST',
         headers,
       });
