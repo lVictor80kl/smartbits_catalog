@@ -95,12 +95,13 @@ async function fetchEbayUserId(accessToken) {
 export async function loadEbayConfig(env = process.env) {
   const doc = await getDocument(env, EBAY_CONFIG_DOC_PATH);
   if (!doc) {
-    return { accounts: {}, lastRunAt: null, lastRunSummary: null };
+    return { accounts: {}, lastRunAt: null, lastRunSummary: null, telegramConfig: null };
   }
   return {
     accounts: doc.accounts && typeof doc.accounts === 'object' ? doc.accounts : {},
     lastRunAt: doc.lastRunAt || null,
     lastRunSummary: doc.lastRunSummary || null,
+    telegramConfig: doc.telegramConfig && typeof doc.telegramConfig === 'object' ? doc.telegramConfig : null,
   };
 }
 
@@ -109,6 +110,7 @@ export async function saveEbayConfig(config, env = process.env) {
     accounts: config.accounts || {},
     lastRunAt: config.lastRunAt || null,
     lastRunSummary: config.lastRunSummary || null,
+    telegramConfig: config.telegramConfig || null,
     updatedAt: tsNow(),
   });
 }

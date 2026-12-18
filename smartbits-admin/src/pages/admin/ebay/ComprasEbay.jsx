@@ -11,7 +11,7 @@ import {
   Info, Sparkles, Filter, Check, EyeOff, RotateCcw, Link as LinkIcon,
   CheckCircle, Unlink, Layers, Edit2, Plus, Printer, Truck, MapPin,
   Copy, AlertCircle, TrendingUp, LayoutDashboard, Split,
-  ChevronDown, ChevronUp, SlidersHorizontal, MoreVertical, KeyRound
+  ChevronDown, ChevronUp, SlidersHorizontal, MoreVertical, KeyRound, Send
 } from 'lucide-react';
 import { 
   getTrackingUrlUsa, COURIERS_USA,
@@ -26,6 +26,7 @@ import { tieneEnvioPagado } from '../../../utils/costos';
 import { sincronizarTrackingsConCouriers } from '../../../services/trackingService';
 import ExtensionInstallModal from '../../../components/ExtensionInstallModal';
 import EbayAccountsModal from '../../../components/EbayAccountsModal';
+import TelegramLogisticaModal from '../../../components/TelegramLogisticaModal';
 import ResponsiveSheet from '../../../components/ui/ResponsiveSheet';
 import ActionSheet from '../../../components/ui/ActionSheet';
 
@@ -45,6 +46,7 @@ export default function ComprasEbay() {
   // Modales
   const [showHelpModal, setShowHelpModal] = useState(false);
   const [showEbayApiModal, setShowEbayApiModal] = useState(false);
+  const [showTelegramModal, setShowTelegramModal] = useState(false);
   const [ebayOauthBanner, setEbayOauthBanner] = useState('');
   const [deleteConfirm, setDeleteConfirm] = useState({ open: false, id: null, title: '' });
 
@@ -1913,6 +1915,15 @@ export default function ComprasEbay() {
           </button>
 
           <button
+            onClick={() => setShowTelegramModal(true)}
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-white bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 transition shadow-2xs cursor-pointer"
+            title="Personalizar y probar alertas de Telegram para Zoom, Liberty y nuevos trackings"
+          >
+            <Send className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+            <span>Alertas Telegram</span>
+          </button>
+
+          <button
             onClick={() => setShowHelpModal(true)}
             className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-white bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 transition shadow-2xs cursor-pointer"
           >
@@ -3318,6 +3329,12 @@ export default function ComprasEbay() {
         oauthBanner={ebayOauthBanner}
       />
 
+      {/* MODAL: Alertas de Telegram (Plantillas y Prueba) */}
+      <TelegramLogisticaModal
+        open={showTelegramModal}
+        onClose={() => setShowTelegramModal(false)}
+      />
+
       {/* MODAL: Instrucciones y Descarga de la Extensión de Chrome */}
       <ExtensionInstallModal
         isOpen={showHelpModal}
@@ -3719,6 +3736,12 @@ export default function ComprasEbay() {
               setEbayOauthBanner('');
               setShowEbayApiModal(true);
             },
+          },
+          {
+            key: 'telegram_logistica',
+            label: 'Alertas Telegram',
+            icon: Send,
+            onClick: () => setShowTelegramModal(true),
           },
           {
             key: 'extension',

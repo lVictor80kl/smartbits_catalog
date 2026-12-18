@@ -247,6 +247,7 @@ async function syncEbayAccounts(env, config, { days = DEFAULT_INITIAL_LOOKBACK_D
               courierUsa: order.courier_usa,
               orderId: order.orderId,
               titulo: order.titulo,
+              ebayUrl: order.item_url || '',
               cuentaEbay: order.cuenta_ebay,
             });
           }
@@ -292,6 +293,7 @@ async function syncEbayAccounts(env, config, { days = DEFAULT_INITIAL_LOOKBACK_D
               courierUsa: order.courier_usa || 'usps',
               orderId: order.orderId,
               titulo: existing.titulo || order.titulo,
+              ebayUrl: existing.item_url || order.item_url || '',
               cuentaEbay: existing.cuenta_ebay || order.cuenta_ebay,
             });
           }
@@ -444,7 +446,10 @@ async function syncActiveCouriers(env, { deadlineMs }) {
         summary.entregadosTaller++;
       } else if (res.isDisponible && trk.estado !== 'disponible_agencia' && trk.estado !== 'ya_recogido') {
         patchTrk.estado = 'disponible_agencia';
-        pasoADisponible = true;
+        if (!trk.alerta_disponible_enviada) {
+          patchTrk.alerta_disponible_enviada = true;
+          pasoADisponible = true;
+        }
         summary.disponiblesAgencia++;
       } else if (
         res.isTransitoVzla &&
@@ -513,6 +518,55 @@ async function syncActiveCouriers(env, { deadlineMs }) {
         }
 
         if (pasoADisponible) {
+          const enrichedItems = [];
+          if (comprasLinked.length > 0) {
+            for (const c of comprasLinked) {
+              const cleanItemId = String(c.itemId || '').replace(/_u[0-9]+$/, '').trim();
+              const ebayUrl =
+                c.item_url ||
+                (/^\d{9,16}$/.test(cleanItemId) ? `https://www.ebay.com/itm/${cleanItemId}` : '');
+              const inventarioId = c.inventario_id || null;
+              const tipoInventario = c.tipo_inventario === 'componente' ? 'componente' : 'laptop';
+              let nombreInventario = null;
+
+              if (inventarioId) {
+                try {
+                  const invCol = tipoInventario === 'componente' ? 'componentes' : 'laptops';
+                  const invDoc = await getDocument(env, `${invCol}/${inventarioId}`);
+                  if (invDoc) {
+                    nombreInventario =
+                      invDoc.nombre ||
+                      `${invDoc.marca || ''} ${invDoc.modelo || ''}`.trim() ||
+                      null;
+                  }
+                } catch (_) {}
+              }
+
+              enrichedItems.push({
+                nombre: c.titulo || 'Laptop Smartbits',
+                nombreInventario,
+                inventarioId,
+                tipoInventario,
+                ebayUrl,
+                orderId: c.orderId || '',
+                cuentaEbay: c.cuenta_ebay || '',
+              });
+            }
+          } else if (Array.isArray(trk.items)) {
+            for (const it of trk.items) {
+              const isInvId = it?.id && !String(it.id).startsWith('ebay_') && !String(it.id).startsWith('custom_');
+              enrichedItems.push({
+                nombre: it?.nombre || 'Artículo Smartbits',
+                nombreInventario: null,
+                inventarioId: isInvId ? it.id : null,
+                tipoInventario: it?.tipo === 'componente' ? 'componente' : 'laptop',
+                ebayUrl: '',
+                orderId: '',
+                cuentaEbay: trk.cuenta_ebay || '',
+              });
+            }
+          }
+
           summary.eventos.push({
             tipo: 'disponible_agencia',
             trackingId: trk.id,
@@ -520,8 +574,10 @@ async function syncActiveCouriers(env, { deadlineMs }) {
             trackingVzla: patchTrk.tracking_vzla || cleanVzla || null,
             trackingUsa: cleanUsa || null,
             sucursal: res.sucursal || null,
-            costoBcvUsd: patchTrk.zoom_costo_bcv_usd || trk.zoom_costo_bcv_usd || null,
-            items: Array.isArray(trk.items) ? trk.items : [],
+            costoBcvUsd: patchTrk.zoom_costo_bcv_usd ?? trk.zoom_costo_bcv_usd ?? null,
+            pagoCompleto: patchTrk.zoom_pagado ?? Boolean(trk.zoom_pagado),
+            zoomTrackingUrl: trk.zoom_tracking_url || '',
+            items: enrichedItems,
           });
         }
       }
@@ -567,7 +623,7 @@ export async function runUnifiedSync({
     ...(couriersSummary?.eventos || []),
   ];
 
-  const hookResult = await dispatchLogisticsEvents(eventos, env);
+  const hookResult = await dispatchLogisticsEvents(eventos, env, config.telegramConfig);
 
   const durationMs = Date.now() - startedAt;
   const runSummary = {

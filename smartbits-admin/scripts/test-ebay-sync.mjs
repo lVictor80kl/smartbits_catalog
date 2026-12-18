@@ -14,6 +14,10 @@ import {
   normalizeCourierUsa,
 } from '../api/ebay/_ebayTradingApi.js';
 import { parseLibertyHtmlServer } from '../api/ebay/_couriersBackend.js';
+import {
+  buildDisponibleAgenciaTelegramPayload,
+  buildNuevoTrackingTelegramPayload,
+} from '../api/ebay/_notificationsHook.js';
 
 const testEnv = {
   EBAY_TOKEN_SECRET: 'super-secret-test-key-smartbits-2026',
@@ -171,6 +175,64 @@ test('parseLibertyHtmlServer distingue prealerta, tránsito intermedio, disponib
   const htmlEnt = `<section class="tr-summary"><div><h2>Facturado / Entregado</h2><p>ID de seguimiento: <strong>WR01-502771879</strong></p></div></section>`;
   const rEnt = parseLibertyHtmlServer(htmlEnt, 'WR01-502771879');
   assert.equal(rEnt.isDelivered, true);
+});
+
+test('Telegram payload Disponible en Agencia (Zoom) incluye costo BCV, link eBay y link inventario highlight', () => {
+  const { htmlText, replyMarkup } = buildDisponibleAgenciaTelegramPayload(
+    {
+      tipo: 'disponible_agencia',
+      courier: 'zoom',
+      trackingVzla: '1319998887',
+      costoBcvUsd: 28.5,
+      pagoCompleto: false,
+      items: [
+        {
+          nombre: 'Dell Latitude 5420 i5',
+          nombreInventario: 'Dell Latitude 5420',
+          inventarioId: 'lap_abc123',
+          tipoInventario: 'laptop',
+          ebayUrl: 'https://www.ebay.com/itm/387654321098',
+          orderId: '11-22334-55667',
+          cuentaEbay: 'Socio',
+        },
+      ],
+    },
+    {}
+  );
+  assert.ok(htmlText.includes('CASILLEROS ZOOM'));
+  assert.ok(htmlText.includes('1319998887'));
+  assert.ok(htmlText.includes('$28.50'));
+  assert.ok(htmlText.includes('Dell Latitude 5420'));
+  assert.equal(
+    replyMarkup.inline_keyboard[0][0].url,
+    'https://smartbits-catalog-eiyx.vercel.app/admin?highlight=lap_abc123'
+  );
+  assert.equal(
+    replyMarkup.inline_keyboard[0][1].url,
+    'https://www.ebay.com/itm/387654321098'
+  );
+});
+
+test('Telegram payload Nuevo Tracking USA incluye tracking, courier y link Compras eBay', () => {
+  const { htmlText, replyMarkup } = buildNuevoTrackingTelegramPayload(
+    {
+      tipo: 'nuevo_tracking_sin_prealertar',
+      trackingUsa: '1Z999AA10123456784',
+      courierUsa: 'ups',
+      orderId: '11-22334-55667',
+      titulo: 'Lenovo ThinkPad T14',
+      ebayUrl: 'https://www.ebay.com/itm/295555555555',
+      cuentaEbay: 'Socio',
+    },
+    {}
+  );
+  assert.ok(htmlText.includes('1Z999AA10123456784'));
+  assert.ok(htmlText.includes('UPS'));
+  assert.ok(htmlText.includes('Lenovo ThinkPad T14'));
+  assert.equal(
+    replyMarkup.inline_keyboard[0][0].url,
+    'https://smartbits-catalog-eiyx.vercel.app/admin/compras-ebay'
+  );
 });
 
 console.log(`\n✅ Todas las pruebas pasaron (${passed}/${passed}).`);

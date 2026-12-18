@@ -15,6 +15,13 @@ import {
   removeEbayAccount,
 } from './api/ebay/_ebayOAuth.js'
 import { runUnifiedSync } from './api/ebay/_syncEngine.js'
+import {
+  buildDisponibleAgenciaTelegramPayload,
+  buildNuevoTrackingTelegramPayload,
+  sendLogisticsTelegramMessage,
+  DEFAULT_TELEGRAM_LOGISTICA_CONFIG,
+} from './api/ebay/_notificationsHook.js'
+import { saveEbayConfig } from './api/ebay/_ebayOAuth.js'
 
 function libertyProxyPlugin() {
   return {
@@ -364,7 +371,7 @@ function ebayProxyPlugin(env) {
         try {
           const parsedUrl = new URL(req.url, 'http://localhost');
           let jsonBody = {};
-          if (req.method === 'POST' || req.method === 'DELETE') {
+          if (req.method === 'POST' || req.method === 'DELETE' || req.method === 'PUT') {
             const chunks = [];
             for await (const chunk of req) chunks.push(chunk);
             const rawBody = Buffer.concat(chunks).toString();
@@ -443,6 +450,84 @@ function ebayProxyPlugin(env) {
             res.statusCode = 200;
             res.setHeader('Content-Type', 'application/json');
             return res.end(JSON.stringify({ success: true, ...sanitizeAccountsForUi(config) }));
+          }
+
+          if (parsedUrl.pathname === '/api/ebay/telegram-config') {
+            const auth = await authorizeAdminOrCron(fakeReq, mergedEnv, { allowCron: false });
+            if (!auth.authorized) {
+              res.statusCode = 401;
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(JSON.stringify({ success: false, error: 'Sesión de administrador requerida.' }));
+            }
+            const cfg = await loadEbayConfig(mergedEnv);
+            const current = { ...DEFAULT_TELEGRAM_LOGISTICA_CONFIG, ...(cfg.telegramConfig || {}) };
+            if (req.method === 'PUT' || req.method === 'POST') {
+              const updated = {
+                enabledDisponible: jsonBody.enabledDisponible !== undefined ? Boolean(jsonBody.enabledDisponible) : current.enabledDisponible,
+                enabledNuevoTracking: jsonBody.enabledNuevoTracking !== undefined ? Boolean(jsonBody.enabledNuevoTracking) : current.enabledNuevoTracking,
+                plantillaDisponible: typeof jsonBody.plantillaDisponible === 'string' && jsonBody.plantillaDisponible.trim() ? jsonBody.plantillaDisponible : DEFAULT_TELEGRAM_LOGISTICA_CONFIG.plantillaDisponible,
+                plantillaNuevoTracking: typeof jsonBody.plantillaNuevoTracking === 'string' && jsonBody.plantillaNuevoTracking.trim() ? jsonBody.plantillaNuevoTracking : DEFAULT_TELEGRAM_LOGISTICA_CONFIG.plantillaNuevoTracking,
+              };
+              cfg.telegramConfig = updated;
+              await saveEbayConfig(cfg, mergedEnv);
+              res.statusCode = 200;
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(JSON.stringify({ success: true, telegramConfig: updated }));
+            }
+            res.statusCode = 200;
+            res.setHeader('Content-Type', 'application/json');
+            return res.end(JSON.stringify({
+              success: true,
+              telegramConfig: current,
+              botConfigured: Boolean((mergedEnv.TELEGRAM_LOGISTICA_BOT_TOKEN || '').trim() && (mergedEnv.TELEGRAM_LOGISTICA_CHAT_ID || '').trim()),
+            }));
+          }
+
+          if (parsedUrl.pathname === '/api/ebay/test-telegram') {
+            const auth = await authorizeAdminOrCron(fakeReq, mergedEnv, { allowCron: false });
+            if (!auth.authorized) {
+              res.statusCode = 401;
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(JSON.stringify({ success: false, error: 'Sesión de administrador requerida.' }));
+            }
+            const tipo = jsonBody.tipo === 'nuevo_tracking_sin_prealertar' ? 'nuevo_tracking_sin_prealertar' : 'disponible_agencia';
+            const courier = jsonBody.courier === 'liberty' ? 'liberty' : 'zoom';
+            const plantilla = typeof jsonBody.plantilla === 'string' && jsonBody.plantilla.trim() ? jsonBody.plantilla : null;
+            const built = tipo === 'nuevo_tracking_sin_prealertar'
+              ? buildNuevoTrackingTelegramPayload({
+                  tipo,
+                  trackingUsa: '1Z999AA10123456784',
+                  courierUsa: 'ups',
+                  orderId: '11-22334-55667',
+                  titulo: 'Lenovo ThinkPad T14 Gen 2 i5 16GB (Prueba)',
+                  ebayUrl: 'https://www.ebay.com/itm/123456789012',
+                  cuentaEbay: 'Socio',
+                }, mergedEnv, plantilla)
+              : buildDisponibleAgenciaTelegramPayload({
+                  tipo,
+                  courier,
+                  trackingVzla: courier === 'zoom' ? '1319998887' : 'WR01-502771879',
+                  sucursal: courier === 'zoom' ? 'Oficina Zoom Destino' : 'Sucursal Liberty Express',
+                  costoBcvUsd: courier === 'zoom' ? 28.5 : null,
+                  pagoCompleto: false,
+                  items: [{
+                    nombreInventario: 'Dell Latitude 5420 (Prueba)',
+                    inventarioId: 'ejemplo_laptop_id',
+                    tipoInventario: 'laptop',
+                    ebayUrl: 'https://www.ebay.com/itm/123456789012',
+                    orderId: '11-22334-55667',
+                    cuentaEbay: 'Socio',
+                  }],
+                }, mergedEnv, plantilla);
+            const tgRes = await sendLogisticsTelegramMessage({
+              botToken: mergedEnv.TELEGRAM_LOGISTICA_BOT_TOKEN,
+              chatId: mergedEnv.TELEGRAM_LOGISTICA_CHAT_ID,
+              htmlText: built.htmlText,
+              replyMarkup: built.replyMarkup,
+            });
+            res.statusCode = tgRes.success ? 200 : tgRes.status || 400;
+            res.setHeader('Content-Type', 'application/json');
+            return res.end(JSON.stringify(tgRes));
           }
 
           if (parsedUrl.pathname === '/api/ebay/sync-all') {

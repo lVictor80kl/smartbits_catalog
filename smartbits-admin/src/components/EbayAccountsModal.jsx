@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
-  RefreshCw, Plus, Trash2, CheckCircle2, AlertTriangle, Clock, KeyRound, ExternalLink
+  RefreshCw, Plus, Trash2, CheckCircle2, AlertTriangle, Clock, KeyRound, ExternalLink, Send
 } from 'lucide-react';
 import { auth } from '../firebase';
 import ResponsiveSheet from './ui/ResponsiveSheet';
@@ -26,6 +26,8 @@ export default function EbayAccountsModal({ open, onClose, oauthBanner = '' }) {
   const [connecting, setConnecting] = useState(false);
   const [syncingMode, setSyncingMode] = useState(null); // 'ebay' | 'all' | null
   const [syncResult, setSyncResult] = useState(null);
+  const [testingTelegram, setTestingTelegram] = useState(false);
+  const [telegramMsg, setTelegramMsg] = useState('');
 
   const loadAccounts = useCallback(async () => {
     setLoading(true);
@@ -118,6 +120,28 @@ export default function EbayAccountsModal({ open, onClose, oauthBanner = '' }) {
     }
   };
 
+  const handleTestTelegram = async () => {
+    setTestingTelegram(true);
+    setError('');
+    setTelegramMsg('');
+    try {
+      const headers = await getAdminAuthHeaders();
+      const resp = await fetch('/api/ebay/test-telegram', {
+        method: 'POST',
+        headers,
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) {
+        throw new Error(data.error || `Error HTTP ${resp.status}`);
+      }
+      setTelegramMsg('Alerta de prueba enviada al grupo de Telegram de Logística.');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setTestingTelegram(false);
+    }
+  };
+
   const formatDate = (iso) => {
     if (!iso) return 'Nunca';
     try {
@@ -147,6 +171,13 @@ export default function EbayAccountsModal({ open, onClose, oauthBanner = '' }) {
           <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 text-xs font-medium flex items-start gap-2">
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
             <span>{error}</span>
+          </div>
+        )}
+
+        {telegramMsg && (
+          <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200 text-xs font-medium flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            <span>{telegramMsg}</span>
           </div>
         )}
 
@@ -291,6 +322,21 @@ export default function EbayAccountsModal({ open, onClose, oauthBanner = '' }) {
             </button>
           </div>
         )}
+
+        <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+          <span className="text-[11px] text-slate-500 dark:text-slate-400">
+            Alertas Telegram (Logística)
+          </span>
+          <button
+            type="button"
+            onClick={handleTestTelegram}
+            disabled={testingTelegram}
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/50 hover:bg-sky-100 dark:hover:bg-sky-900/60 border border-sky-200 dark:border-sky-800 rounded-xl transition disabled:opacity-50 cursor-pointer"
+          >
+            <Send className="w-3.5 h-3.5" />
+            <span>{testingTelegram ? 'Enviando...' : 'Probar Telegram'}</span>
+          </button>
+        </div>
 
         {lastRunSummary && (
           <p className="text-[11px] text-slate-400 dark:text-slate-500 font-mono">
