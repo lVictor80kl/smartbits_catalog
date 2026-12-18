@@ -132,6 +132,16 @@ export function parseGetOrdersXml(xml, accountMeta = {}) {
     if (!orderId) continue;
 
     const createdTime = getTagValue(orderXml, 'CreatedTime');
+    const paidTime = getTagValue(orderXml, 'PaidTime');
+    const checkoutBlock = getTagValue(orderXml, 'CheckoutStatus');
+    const checkoutStatus = getTagValue(checkoutBlock, 'Status');
+    const sinPagar = Boolean(
+      !paidTime &&
+      (
+        orderStatus.toLowerCase() === 'active' ||
+        (checkoutStatus && checkoutStatus.toLowerCase() !== 'complete')
+      )
+    );
     const shippedTimeOrder = getTagValue(orderXml, 'ShippedTime');
     const sellerUserIdOrder = getTagValue(orderXml, 'SellerUserID');
     const orderTotal = parseFloat(getTagValue(orderXml, 'Total')) || 0;
@@ -230,6 +240,8 @@ export function parseGetOrdersXml(xml, accountMeta = {}) {
         shipping_status: shippingStatus,
         tracking_usa_ultimo_estado: trackingUsaUltimoEstado,
         isDelivered,
+        sin_pagar: sinPagar,
+        estado_pago: sinPagar ? 'pendiente' : 'pagado',
         cuenta_ebay: accountMeta.label || accountMeta.username || '',
         cuenta_ebay_username: accountMeta.username || '',
       });
@@ -306,4 +318,48 @@ export async function fetchBuyerOrdersFromEbay({
   }
 
   return allItems;
+}
+
+/**
+ * Obtiene la URL de la foto principal del anuncio en eBay (GalleryURL / PictureURL)
+ * usando Trading API GetItem con OutputSelector mínimo (~1KB).
+ */
+export async function fetchEbayItemPhotoUrl(accessToken, itemId) {
+  const cleanId = String(itemId || '').replace(/_u[0-9]+$/, '').trim();
+  if (!accessToken || !/^\d{9,16}$/.test(cleanId)) return '';
+
+  const xmlBody = `<?xml version="1.0" encoding="utf-8"?>
+<GetItemRequest xmlns="urn:ebay:apis:eBLBaseComponents">
+  <ItemID>${cleanId}</ItemID>
+  <OutputSelector>Item.PictureDetails.GalleryURL</OutputSelector>
+  <OutputSelector>Item.PictureDetails.PictureURL</OutputSelector>
+</GetItemRequest>`;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3000);
+  try {
+    const resp = await fetch(EBAY_TRADING_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'text/xml; charset=utf-8',
+        'X-EBAY-API-CALL-NAME': 'GetItem',
+        'X-EBAY-API-SITEID': '0',
+        'X-EBAY-API-COMPATIBILITY-LEVEL': '1271',
+        'X-EBAY-API-IAF-TOKEN': accessToken,
+      },
+      body: xmlBody,
+      signal: controller.signal,
+    });
+    if (!resp.ok) return '';
+    const xml = await resp.text();
+    const picUrl = getTagValue(xml, 'PictureURL') || getTagValue(xml, 'GalleryURL') || '';
+    if (picUrl && /^https?:\/\//i.test(picUrl)) {
+      return picUrl.replace(/^http:\/\//i, 'https://');
+    }
+    return '';
+  } catch {
+    return '';
+  } finally {
+    clearTimeout(timer);
+  }
 }

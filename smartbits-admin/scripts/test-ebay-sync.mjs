@@ -152,6 +152,35 @@ test('parseGetOrdersXml extrae compras, trackings USA, omite canceladas y decodi
   assert.equal(second.isDelivered, true);
   assert.equal(second.shipping_status, 'delivered');
   assert.equal(second.courier_usa, 'usps');
+  assert.equal(second.sin_pagar, false);
+});
+
+test('parseGetOrdersXml detecta órdenes Sin Pagar (Active / Checkout Incomplete sin PaidTime)', () => {
+  const unpaidXml = `<?xml version="1.0" encoding="UTF-8"?>
+<GetOrdersResponse xmlns="urn:ebay:apis:eBLBaseComponents">
+  <Ack>Success</Ack>
+  <HasMoreOrders>false</HasMoreOrders>
+  <OrderArray>
+    <Order>
+      <OrderID>377719655412-10088556811213</OrderID>
+      <OrderStatus>Active</OrderStatus>
+      <CheckoutStatus><Status>Incomplete</Status></CheckoutStatus>
+      <CreatedTime>2026-12-16T18:00:00.000Z</CreatedTime>
+      <Total currencyID="USD">204.50</Total>
+      <TransactionArray>
+        <Transaction>
+          <Item><ItemID>377719655412</ItemID><Title>Dell Precision 3560</Title></Item>
+          <QuantityPurchased>1</QuantityPurchased>
+          <TransactionPrice currencyID="USD">204.50</TransactionPrice>
+        </Transaction>
+      </TransactionArray>
+    </Order>
+  </OrderArray>
+</GetOrdersResponse>`;
+  const parsed = parseGetOrdersXml(unpaidXml, { label: 'Socio', username: 'socio_ebay' });
+  assert.equal(parsed.items.length, 1);
+  assert.equal(parsed.items[0].sin_pagar, true);
+  assert.equal(parsed.items[0].estado_pago, 'pendiente');
 });
 
 test('parseLibertyHtmlServer distingue prealerta, tránsito intermedio, disponible y entregado', () => {

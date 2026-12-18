@@ -458,6 +458,18 @@ export default function ComprasEbay() {
     return null;
   };
 
+  // Regla única para "Sin Pagar" (compra ganada/creada en eBay con Awaiting Payment)
+  const esSinPagar = (item, evalStatus) => Boolean(
+    item?.sin_pagar &&
+    !evalStatus.hasTrackingUsa &&
+    !evalStatus.hasTrackingVzla &&
+    !evalStatus.isRecibidoLiberty &&
+    !evalStatus.isEnVzla &&
+    !evalStatus.isEnTaller &&
+    !evalStatus.isVendido &&
+    !evalStatus.isDisponible
+  );
+
   // Regla única para "Sin Prealerta" (usada tanto en el contador KPI como en el filtro y prioridad)
   const esSinPrealerta = (evalStatus) => Boolean(
     evalStatus.hasTrackingUsa &&
@@ -470,8 +482,9 @@ export default function ComprasEbay() {
     !evalStatus.isDisponible
   );
 
-  // Regla única para "Sin Tracking USA" (equipos activos que aún no tienen guía de envío en USA)
-  const esSinTrackingUsa = (evalStatus) => Boolean(
+  // Regla única para "Sin Tracking USA" (equipos activos pagados que aún no tienen guía de envío en USA)
+  const esSinTrackingUsa = (evalStatus, item = null) => Boolean(
+    !(item && esSinPagar(item, evalStatus)) &&
     !evalStatus.hasTrackingUsa &&
     !evalStatus.hasTrackingVzla &&
     !evalStatus.isRecibidoLiberty &&
@@ -488,6 +501,7 @@ export default function ComprasEbay() {
   );
 
   // Prioridad operativa para clasificación:
+  // 0: Sin pagar en eBay (Awaiting Payment) — máxima urgencia
   // 1: Sin agregar a inventario
   // 2: Sin prealertar (tiene tracking USA pero no prealertado)
   // 2.1: Retirada / En taller sin flete (sin pago de envío registrado)
@@ -500,6 +514,7 @@ export default function ComprasEbay() {
 
     if (evalStatus.isVendido) return 7; // 7° Ya Vendido
     if (evalStatus.isDisponible) return 6; // 6° Ya Disponible (salió de taller)
+    if (esSinPagar(item, evalStatus)) return 0; // 0° Sin Pagar en eBay (urgente)
     if (!evalStatus.hasInv) return 1; // 1° Sin Inventario
     // 2° Sin Prealertar: SOLO si tiene tracking USA y NO está prealertado, NI tiene guía VZLA, NI ha sido recibido en Liberty/Taller
     if (esSinPrealerta(evalStatus)) return 2;
@@ -520,6 +535,7 @@ export default function ComprasEbay() {
     let enUsaCount = 0;
     let enVzlaCount = 0;
     let yaEnTallerCount = 0;
+    let sinPagarCount = 0;
     let sinInventarioCount = 0;
     let sinTrackingUsaCount = 0;
     let sinPrealertaCount = 0;
@@ -531,8 +547,9 @@ export default function ComprasEbay() {
       const trk = getLinkedTrackingDoc(item, invObj);
       const evalStatus = evaluarEstadoLogisticoItem(item, invObj, trk);
 
+      if (esSinPagar(item, evalStatus)) sinPagarCount++;
       if (!evalStatus.hasInv) sinInventarioCount++;
-      if (esSinTrackingUsa(evalStatus)) sinTrackingUsaCount++;
+      if (esSinTrackingUsa(evalStatus, item)) sinTrackingUsaCount++;
       if (esSinPrealerta(evalStatus)) sinPrealertaCount++;
       if (esRetiradaSinFlete(evalStatus)) retiradaSinFleteCount++;
 
@@ -555,6 +572,7 @@ export default function ComprasEbay() {
       yaEnTaller: yaEnTallerCount,
       disponibles: disponiblesCount,
       comingSoon: comingSoonCount,
+      sinPagar: sinPagarCount,
       sinInventario: sinInventarioCount,
       sinTrackingUsa: sinTrackingUsaCount,
       sinPrealerta: sinPrealertaCount,
@@ -581,10 +599,12 @@ export default function ComprasEbay() {
           return false;
         }
 
-        if (filterEstado === 'pendientes' || filterEstado === 'sin_inventario') {
+        if (filterEstado === 'sin_pagar') {
+          if (!esSinPagar(item, evalStatus)) return false;
+        } else if (filterEstado === 'pendientes' || filterEstado === 'sin_inventario') {
           if (evalStatus.hasInv) return false;
         } else if (filterEstado === 'sin_tracking_usa') {
-          if (!esSinTrackingUsa(evalStatus)) return false;
+          if (!esSinTrackingUsa(evalStatus, item)) return false;
         } else if (filterEstado === 'sin_prealerta') {
           if (!esSinPrealerta(evalStatus)) return false;
         } else if (filterEstado === 'retirada_sin_flete') {
@@ -2115,7 +2135,8 @@ export default function ComprasEbay() {
         {/* Selector compacto con lista de checks en móvil (md:hidden) */}
         {(() => {
           const mobileFilterOptions = [
-            { id: 'prioridad', label: 'Prioridad Operativa', count: metrics.sinInventario + metrics.sinPrealerta + metrics.retiradaSinFlete, dot: 'bg-rose-500' },
+            { id: 'prioridad', label: 'Prioridad Operativa', count: metrics.sinPagar + metrics.sinInventario + metrics.sinPrealerta + metrics.retiradaSinFlete, dot: 'bg-rose-500' },
+            ...(metrics.sinPagar > 0 || filterEstado === 'sin_pagar' ? [{ id: 'sin_pagar', label: 'Sin Pagar', count: metrics.sinPagar, dot: 'bg-red-600' }] : []),
             { id: 'sin_inventario', label: 'Sin Inventario', count: metrics.sinInventario, dot: 'bg-rose-500' },
             { id: 'sin_tracking_usa', label: 'Sin Tracking USA', count: metrics.sinTrackingUsa, dot: 'bg-blue-500' },
             { id: 'sin_prealerta', label: 'Sin Prealerta', count: metrics.sinPrealerta, dot: 'bg-amber-500' },
@@ -2200,16 +2221,37 @@ export default function ComprasEbay() {
             }`}
           >
             <span>Prioridad Operativa</span>
-            {(metrics.sinInventario > 0 || metrics.sinPrealerta > 0 || metrics.retiradaSinFlete > 0) && (
+            {(metrics.sinPagar > 0 || metrics.sinInventario > 0 || metrics.sinPrealerta > 0 || metrics.retiradaSinFlete > 0) && (
               <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
                 filterEstado === 'prioridad'
                   ? 'bg-white/20 text-white dark:bg-black/20 dark:text-slate-950'
                   : 'bg-rose-500 text-white'
               }`}>
-                {metrics.sinInventario + metrics.sinPrealerta + metrics.retiradaSinFlete}
+                {metrics.sinPagar + metrics.sinInventario + metrics.sinPrealerta + metrics.retiradaSinFlete}
               </span>
             )}
           </button>
+
+          {/* 1.5. Sin Pagar en eBay */}
+          {(metrics.sinPagar > 0 || filterEstado === 'sin_pagar') && (
+            <button
+              onClick={() => setFilterEstado('sin_pagar')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 ${
+                filterEstado === 'sin_pagar'
+                  ? 'bg-red-600 text-white shadow-2xs'
+                  : 'text-red-700 dark:text-red-300 bg-red-50/80 dark:bg-red-950/50 border border-red-200 dark:border-red-900 hover:bg-red-100 dark:hover:bg-red-950'
+              }`}
+            >
+              <span>Sin Pagar</span>
+              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                filterEstado === 'sin_pagar'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-red-600 text-white'
+              }`}>
+                {metrics.sinPagar}
+              </span>
+            </button>
+          )}
 
           {/* 2. Sin Inventario */}
           <button
@@ -2479,6 +2521,12 @@ export default function ComprasEbay() {
                 label: 'En Tránsito USA', 
                 dot: 'bg-blue-500', 
                 cls: 'bg-blue-50 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300 border-blue-200 dark:border-blue-800' 
+              };
+            } else if (esSinPagar(item, evalStatus)) {
+              lifecycleBadge = {
+                label: 'Sin Pagar en eBay',
+                dot: 'bg-red-500 animate-pulse',
+                cls: 'bg-red-50 text-red-800 dark:bg-red-950/70 dark:text-red-200 border-red-300 dark:border-red-800 font-bold'
               };
             } else if (!evalStatus.hasInv) {
               lifecycleBadge = { label: 'Falta en Catálogo', dot: 'bg-rose-500', cls: 'bg-rose-50 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300 border-rose-200 dark:border-rose-800' };

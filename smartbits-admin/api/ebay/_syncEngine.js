@@ -14,7 +14,7 @@ import {
   saveEbayConfig,
   getValidAccountAccessToken,
 } from './_ebayOAuth.js';
-import { fetchBuyerOrdersFromEbay } from './_ebayTradingApi.js';
+import { fetchBuyerOrdersFromEbay, fetchEbayItemPhotoUrl } from './_ebayTradingApi.js';
 import {
   cleanTrackingNumber,
   esEstadoEntregado,
@@ -207,6 +207,9 @@ async function syncEbayAccounts(env, config, { days = DEFAULT_INITIAL_LOOKBACK_D
         if (!existing) {
           const docId = buildCompraDocId(order.orderId, order.itemId);
           const { trackingId, created: trkCreated } = await ensureTrackingForCompra(env, docId, order, null);
+          const fotoUrl = Date.now() < deadlineMs - 1000
+            ? await fetchEbayItemPhotoUrl(accessToken, order.itemId)
+            : '';
 
           await createDocument(
             env,
@@ -218,7 +221,7 @@ async function syncEbayAccounts(env, config, { days = DEFAULT_INITIAL_LOOKBACK_D
               precio: order.precio,
               fecha_compra: order.fecha_compra,
               vendedor: order.vendedor,
-              foto_url: '',
+              foto_url: fotoUrl,
               item_url: order.item_url,
               tracking_usa: order.tracking_usa,
               courier_usa: order.courier_usa,
@@ -226,6 +229,8 @@ async function syncEbayAccounts(env, config, { days = DEFAULT_INITIAL_LOOKBACK_D
               tracking_usa_ultimo_estado: order.tracking_usa_ultimo_estado,
               isDelivered: Boolean(order.isDelivered),
               tracking_usa_entregado: Boolean(order.isDelivered),
+              sin_pagar: Boolean(order.sin_pagar),
+              estado_pago: order.estado_pago || (order.sin_pagar ? 'pendiente' : 'pagado'),
               tracking_id: trackingId || '',
               cuenta_ebay: order.cuenta_ebay,
               cuenta_ebay_username: order.cuenta_ebay_username,
@@ -276,6 +281,17 @@ async function syncEbayAccounts(env, config, { days = DEFAULT_INITIAL_LOOKBACK_D
         if (order.cuenta_ebay && !existing.cuenta_ebay) {
           patch.cuenta_ebay = order.cuenta_ebay;
           patch.cuenta_ebay_username = order.cuenta_ebay_username;
+        }
+        const nuevoSinPagar = Boolean(order.sin_pagar);
+        if (Boolean(existing.sin_pagar) !== nuevoSinPagar) {
+          patch.sin_pagar = nuevoSinPagar;
+          patch.estado_pago = nuevoSinPagar ? 'pendiente' : 'pagado';
+        }
+        if (!existing.foto_url && order.itemId && Date.now() < deadlineMs - 1000) {
+          const fotoUrl = await fetchEbayItemPhotoUrl(accessToken, order.itemId);
+          if (fotoUrl) {
+            patch.foto_url = fotoUrl;
+          }
         }
 
         // Si ahora tiene tracking_usa y aún no tiene tracking_id (y no está descartado/en taller), crear paquete
