@@ -158,7 +158,7 @@ export default function LaptopCard({
         <div className="flex flex-col gap-1.5 mb-4">
           <div
             title={laptop.cpu}
-            className="w-full rounded-[12px] bg-[#E8F3F6] dark:bg-[#141E24] border-[1.5px] border-[#0B8B91] dark:border-[#5CE1E6] px-3 py-2 flex items-center gap-2 min-w-0"
+            className="w-full rounded-[12px] bg-[#E8F3F6] dark:bg-[#141E24] border-[1.5px] border-[#DB162F] px-3 py-2 flex items-center gap-2 min-w-0"
           >
             <Cpu className="w-3.5 h-3.5 text-[#0B8B91] dark:text-[#94A3B8] shrink-0" />
             <span className="text-[11px] font-bold text-[#0B1013] dark:text-[#F8FAFC] truncate">
