@@ -9,6 +9,7 @@ import CompareBar from '../components/CompareBar';
 import FiltersSheet from '../components/FiltersSheet';
 import ScrambleText from '../components/ScrambleText';
 import CatalogLoader from '../components/CatalogLoader';
+import HeroFlipCard from '../components/HeroFlipCard';
 import { cpuBenchmarkScore, extractNumber } from '../utils/compare';
 
 const LaptopModal = lazy(() => import('../components/LaptopModal'));
@@ -285,38 +286,58 @@ export default function Catalog() {
             </p>
           </motion.div>
 
-          {/* Bloques de impacto 5 cols */}
+          {/* Bloques de impacto 5 cols con animación Flip */}
           <div className="lg:col-span-5 grid grid-cols-2 lg:grid-cols-1 gap-3 sm:gap-4">
-            <motion.div
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.38, delay: 0.08, ease: 'easeOut' }}
-              className="rounded-[24px] bg-[#DB162F] p-5 sm:p-6 flex flex-col justify-center"
-            >
-              <p className="font-heading font-black text-[22px] sm:text-[32px] text-[#F8FAFC] leading-none tracking-[-0.03em]">
-                +20 PRUEBAS
-              </p>
-              <p className="mt-1.5 text-[11px] sm:text-xs font-semibold text-[#FECDD3]">
-                Demostracion en VIVO
-              </p>
-            </motion.div>
+            <HeroFlipCard
+              entryDelay={0.08}
+              initialFlipDelay={5000}
+              intervalMs={5000}
+              ariaLabel="Más de 20 pruebas técnicas"
+              frontClassName="bg-[#DB162F] text-[#F8FAFC]"
+              backClassName="bg-[#0B1013] border-[1.5px] border-[#DB162F] text-[#F8FAFC]"
+              front={
+                <>
+                  <p className="font-heading font-black text-[22px] sm:text-[32px] text-[#F8FAFC] leading-none tracking-[-0.03em]">
+                    +20 PRUEBAS
+                  </p>
+                  <p className="mt-1.5 text-[11px] sm:text-xs font-semibold text-[#FECDD3]">
+                    Demostracion en VIVO
+                  </p>
+                </>
+              }
+              back={
+                <p className="text-[11px] sm:text-[13px] font-semibold leading-snug text-[#F8FAFC]">
+                  Se ejecutan programas de diagnóstico y pruebas técnicas en el momento de la entrega
+                </p>
+              }
+            />
 
-            <motion.div
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.38, delay: 0.14, ease: 'easeOut' }}
-              className="rounded-[24px] bg-[#5CE1E6] p-5 sm:p-6 flex flex-col justify-center"
-            >
-              <p className="font-heading font-black text-[22px] sm:text-[32px] text-[#0B1013] leading-none tracking-[-0.03em]">
-                +{vendidosDisplay} EQUIPOS
-                <span className="block sm:inline sm:ml-2 text-[13px] sm:text-[15px] font-bold uppercase tracking-wide text-[#0F172A]">
-                  vendidos
-                </span>
-              </p>
-              <p className="mt-1.5 text-[11px] sm:text-xs font-heading font-black uppercase tracking-wide text-[#0F172A]">
-                {disponiblesCount} {disponiblesCount === 1 ? 'DISPONIBLE HOY' : 'DISPONIBLES HOY'}
-              </p>
-            </motion.div>
+            <HeroFlipCard
+              entryDelay={0.14}
+              initialFlipDelay={7500}
+              intervalMs={5000}
+              ariaLabel="Más de 100 equipos vendidos"
+              frontClassName="bg-[#5CE1E6] text-[#0B1013]"
+              backClassName="bg-[#0B1013] border-[1.5px] border-[#5CE1E6] text-[#F8FAFC]"
+              front={
+                <>
+                  <p className="font-heading font-black text-[22px] sm:text-[32px] text-[#0B1013] leading-none tracking-[-0.03em]">
+                    +{vendidosDisplay} EQUIPOS
+                    <span className="block sm:inline sm:ml-2 text-[13px] sm:text-[15px] font-bold uppercase tracking-wide text-[#0F172A]">
+                      vendidos
+                    </span>
+                  </p>
+                  <p className="mt-1.5 text-[11px] sm:text-xs font-heading font-black uppercase tracking-wide text-[#0F172A]">
+                    {disponiblesCount} {disponiblesCount === 1 ? 'DISPONIBLE HOY' : 'DISPONIBLES HOY'}
+                  </p>
+                </>
+              }
+              back={
+                <p className="text-[11px] sm:text-[13px] font-semibold leading-snug text-[#F8FAFC]">
+                  Clientes satisfechos, ningún caso de garantía, todas en perfecto estado
+                </p>
+              }
+            />
           </div>
         </section>
 
