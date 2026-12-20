@@ -1,165 +1,200 @@
-import { Cpu, MemoryStick, Database, ChevronRight, ChevronLeft, Check, Plus } from 'lucide-react';
-import { getCloudinaryUrl } from "../utils/imageOptimizer.js";
 import { useState } from 'react';
+import { motion } from 'framer-motion';
+import { Check, Plus, Cpu, MemoryStick, Database } from 'lucide-react';
+import MomentumGallery from './MomentumGallery';
+import { SPRING_FILTER, CARD_HOVER } from '../utils/motion';
 
-export default function LaptopCard({ laptop, onClick, isComparing = false, onToggleCompare, compareDisabled = false }) {
-  const [currentImageIndex, setCurrentImageIndex] = useState(0);
-  const isAvailable = laptop.disponibilidad === "Disponible";
+function shortCpu(cpu = '') {
+  return cpu.split(' ').slice(0, 3).join(' ');
+}
+
+function shortRam(ram = '') {
+  return ram.split(' ').slice(0, 2).join(' ').replace(/Gb/i, 'GB');
+}
+
+function shortStorage(storage = '') {
+  return storage.split(' ').slice(0, 2).join(' ').replace(/Gb/i, 'GB').replace(/Tb/i, 'TB');
+}
+
+export default function LaptopCard({
+  laptop,
+  onClick,
+  isComparing = false,
+  onToggleCompare,
+  compareDisabled = false,
+}) {
+  const [activeImageIndex, setActiveImageIndex] = useState(0);
+
+  const isAvailable = (laptop.disponibilidad || '').toLowerCase() === 'disponible';
   const isOferta = Boolean(laptop.en_oferta && laptop.precio_oferta);
 
   const precioOriginal = Number(laptop.precio) || 0;
   const precioOferta = Number(laptop.precio_oferta) || 0;
-  const descuentoUsd = Math.max(0, precioOriginal - precioOferta);
-  const descuentoPct = precioOriginal > 0 && precioOferta > 0 && precioOferta < precioOriginal
-    ? Math.round(((precioOriginal - precioOferta) / precioOriginal) * 100)
-    : 0;
+  const descuentoPct =
+    precioOriginal > 0 && precioOferta > 0 && precioOferta < precioOriginal
+      ? Math.round(((precioOriginal - precioOferta) / precioOriginal) * 100)
+      : 0;
 
-  const badgeText = (laptop.etiqueta_oferta || '').trim() || (descuentoPct > 0 ? `-${descuentoPct}% OFF` : 'OFERTA');
+  const badgeText =
+    (laptop.etiqueta_oferta || '').trim() ||
+    (descuentoPct > 0 ? `OFERTA -${descuentoPct}%` : 'OFERTA');
 
-  const imageCount = laptop.imagenes?.length || (laptop.imagen ? 1 : 0);
-  const hasGallery = imageCount > 1;
-
-  const handlePrevImage = (e) => {
-    e.stopPropagation();
-    setCurrentImageIndex((prev) => (prev > 0 ? prev - 1 : imageCount - 1));
-  };
-
-  const handleNextImage = (e) => {
-    e.stopPropagation();
-    setCurrentImageIndex((prev) => (prev < imageCount - 1 ? prev + 1 : 0));
-  };
-
-  const currentImage = laptop.imagenes && laptop.imagenes.length > 0
-    ? laptop.imagenes[currentImageIndex]
-    : (laptop.imagen || '/default-laptop.png');
+  const images =
+    laptop.imagenes && laptop.imagenes.length > 0
+      ? laptop.imagenes
+      : laptop.imagen
+      ? [laptop.imagen]
+      : ['/default-laptop.png'];
 
   return (
-    <div
+    <motion.article
+      layout
+      initial={{ opacity: 0, y: 16 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, scale: 0.96 }}
+      transition={SPRING_FILTER}
+      whileHover={CARD_HOVER}
       onClick={onClick}
-      className={`group bg-white dark:bg-brand-900 rounded-[2rem] border transition-all duration-500 cursor-pointer overflow-hidden flex flex-col h-full transform hover:-translate-y-2 relative ${
+      className={`group flex flex-col h-full rounded-[28px] p-3.5 sm:p-4 cursor-pointer transition-colors duration-200 bg-[var(--sb-surface)] ${
         isOferta
-          ? 'border-orange-400/90 dark:border-orange-500/90 ring-2 ring-orange-500/40 dark:ring-orange-500/50 shadow-[0_10px_30px_-5px_rgba(249,115,22,0.25)] hover:shadow-[0_20px_45px_-10px_rgba(249,115,22,0.4)] bg-gradient-to-b from-orange-50/40 via-white to-orange-50/20 dark:from-orange-950/20 dark:via-brand-900 dark:to-brand-950'
-          : 'border-brand-100 dark:border-brand-800 hover:border-brand-300 dark:hover:border-brand-600 hover:shadow-[0_20px_40px_-15px_rgba(30,41,59,0.1)] dark:hover:shadow-[0_20px_40px_-15px_rgba(0,0,0,0.4)]'
+          ? 'border-2 border-[#DB162F]'
+          : isComparing
+          ? 'border-[1.5px] border-[#5CE1E6]'
+          : 'border-[1.5px] border-[var(--sb-border-subtle)] hover:border-[#5CE1E6]'
       }`}
     >
-      {/* Image Area con Carrusel */}
-      <div className="aspect-[4/3] p-6 bg-brand-50/50 dark:bg-brand-800/50 overflow-hidden relative border-b border-brand-50 dark:border-brand-800/50 group/slider">
-        {/* Badges superiores (Oferta + Disponibilidad) */}
-        <div className="absolute top-4 left-4 z-10 flex flex-col items-start gap-1.5">
-          {isOferta && (
-            <span className="px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest bg-gradient-to-r from-red-600 via-orange-500 to-amber-500 text-white shadow-md animate-pulse">
-              🔥 {badgeText}
+      {/* Escenario de foto light (#E8F3F6) con Momentum Slider */}
+      <div className="relative aspect-[4/3] w-full rounded-[20px] bg-[#E8F3F6] overflow-hidden p-3 sm:p-4 mb-3.5">
+        {/* Badges superiores */}
+        <div className="absolute top-3 left-3 right-3 z-20 flex items-start justify-between gap-2 pointer-events-none">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {isOferta && (
+              <span className="px-2.5 py-1 rounded-[10px] bg-[#DB162F] text-[#F8FAFC] font-heading font-black text-[10px] uppercase tracking-wider">
+                {badgeText}
+              </span>
+            )}
+            <span
+              className={`px-2.5 py-1 rounded-[10px] font-heading font-black text-[9.5px] uppercase tracking-wider border ${
+                isAvailable
+                  ? 'bg-[#FFFFFF] text-[#0B1013] border-[#0B1013]/15'
+                  : 'bg-[#0B1013] text-[#F8FAFC] border-[#0B1013]'
+              }`}
+            >
+              {laptop.disponibilidad || 'Disponible'}
             </span>
+          </div>
+
+          {onToggleCompare && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleCompare();
+              }}
+              disabled={compareDisabled && !isComparing}
+              aria-label={isComparing ? 'Quitar de la comparación' : 'Añadir a la comparación'}
+              title={isComparing ? 'Quitar del comparador' : 'Comparar'}
+              className={`pointer-events-auto h-7 px-2.5 rounded-[10px] font-heading font-black text-[9.5px] uppercase tracking-wider flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                isComparing
+                  ? 'bg-[#0B1013] text-[#5CE1E6]'
+                  : 'bg-[#FFFFFF] text-[#0B1013] border border-[#0B1013]/20 hover:bg-[#5CE1E6] hover:border-[#5CE1E6]'
+              }`}
+            >
+              {isComparing ? <Check className="w-3 h-3" /> : <Plus className="w-3 h-3" />}
+              <span className="hidden sm:inline">{isComparing ? 'EN COMPARADOR' : 'COMPARAR'}</span>
+            </button>
           )}
-          <span className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest border backdrop-blur-sm ${isAvailable ? 'bg-white/90 dark:bg-brand-950/80 text-brand-600 dark:text-brand-300 border-brand-100 dark:border-brand-700' : 'bg-white/90 dark:bg-brand-950/80 text-orange-600 dark:text-orange-400 border-orange-100 dark:border-orange-900'}`}>
-            {laptop.disponibilidad}
+        </div>
+
+        <MomentumGallery
+          images={images}
+          alt={`${laptop.marca || ''} ${laptop.modelo || ''}`.trim()}
+          fallback="/default-laptop.png"
+          activeIndex={activeImageIndex}
+          onChangeIndex={setActiveImageIndex}
+          onImageClick={onClick}
+          showArrowsOnHover
+          showDots={images.length > 1}
+          cloudinarySize="card"
+          imageClassName="p-2 pt-7 group-hover:scale-105"
+        />
+      </div>
+
+      {/* Información principal */}
+      <div className="flex flex-col flex-1 px-1">
+        <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#0B8B91] dark:text-[#5CE1E6] mb-1">
+          {laptop.marca || 'Smartbits'}
+        </p>
+        <h3 className="font-heading font-black text-[17px] sm:text-lg text-[var(--sb-text)] leading-tight line-clamp-2 mb-3">
+          {laptop.modelo}
+        </h3>
+
+        {/* Mini tira de 3 specs */}
+        <div className="grid grid-cols-3 gap-1.5 mb-4">
+          <div
+            title={laptop.cpu}
+            className="rounded-[10px] bg-[#E8F3F6] dark:bg-[#141E24] px-2 py-1.5 flex items-center gap-1 min-w-0"
+          >
+            <Cpu className="w-3 h-3 text-[#0B8B91] dark:text-[#94A3B8] shrink-0" />
+            <span className="text-[10px] font-bold text-[#0B1013] dark:text-[#F8FAFC] truncate">
+              {shortCpu(laptop.cpu)}
+            </span>
+          </div>
+          <div
+            title={laptop.ram}
+            className="rounded-[10px] bg-[#E8F3F6] dark:bg-[#141E24] px-2 py-1.5 flex items-center gap-1 min-w-0"
+          >
+            <MemoryStick className="w-3 h-3 text-[#0B8B91] dark:text-[#94A3B8] shrink-0" />
+            <span className="text-[10px] font-bold text-[#0B1013] dark:text-[#F8FAFC] truncate">
+              {shortRam(laptop.ram)}
+            </span>
+          </div>
+          <div
+            title={laptop.almacenamiento}
+            className="rounded-[10px] bg-[#5CE1E6] px-2 py-1.5 flex items-center gap-1 min-w-0"
+          >
+            <Database className="w-3 h-3 text-[#0B1013] shrink-0" />
+            <span className="text-[10px] font-heading font-black text-[#0B1013] truncate">
+              {shortStorage(laptop.almacenamiento)}
+            </span>
+          </div>
+        </div>
+
+        {/* Barra de precio + CTA VER MAS */}
+        <div
+          className={`mt-auto rounded-[16px] px-4 py-2.5 flex items-center justify-between gap-3 ${
+            isOferta
+              ? 'bg-[#DB162F] text-[#F8FAFC]'
+              : isAvailable
+              ? 'bg-[#5CE1E6] text-[#0B1013]'
+              : 'bg-[#0B1013] dark:bg-[#141E24] text-[#F8FAFC] border border-[var(--sb-border-subtle)]'
+          }`}
+        >
+          <div className="flex flex-col leading-none">
+            {isOferta && (
+              <span className="text-[10px] font-semibold line-through text-[#FECDD3] mb-0.5">
+                Antes ${precioOriginal}
+              </span>
+            )}
+            <span className="font-heading font-black text-xl tracking-tight">
+              ${isOferta ? precioOferta : precioOriginal}
+              <span className="text-[10px] font-bold ml-1 opacity-80">USD</span>
+            </span>
+          </div>
+
+          <span
+            className={`font-heading font-black text-[11px] uppercase tracking-wider shrink-0 ${
+              isOferta
+                ? 'text-[#F8FAFC]'
+                : isAvailable
+                ? 'text-[#0B1013]'
+                : 'text-[#5CE1E6]'
+            }`}
+          >
+            VER MAS
           </span>
         </div>
-
-        {/* Botón comparar */}
-        {onToggleCompare && (
-          <button
-            onClick={(e) => { e.stopPropagation(); onToggleCompare(); }}
-            disabled={compareDisabled && !isComparing}
-            aria-label={isComparing ? 'Quitar de la comparación' : 'Añadir a la comparación'}
-            title={isComparing ? 'Quitar de la comparación' : 'Añadir a la comparación'}
-            className={`absolute top-4 right-4 z-20 w-8 h-8 rounded-full flex items-center justify-center border backdrop-blur-sm transition-all ${
-              isComparing
-                ? 'bg-brand-900 dark:bg-brand-600 text-white border-brand-900 dark:border-brand-600 scale-105'
-                : 'bg-white/90 dark:bg-brand-950/80 text-brand-500 dark:text-brand-300 border-brand-100 dark:border-brand-700 hover:text-brand-800 dark:hover:text-white hover:scale-105 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:scale-100'
-            }`}
-          >
-            {isComparing ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
-          </button>
-        )}
-
-        {/* Imagen */}
-        <img
-          src={getCloudinaryUrl(currentImage, 'card') || '/default-laptop.png'}
-          alt={laptop.modelo}
-          loading="lazy"
-          onError={(e) => { e.target.onerror = null; e.target.src = '/default-laptop.png'; }}
-          className="w-full h-full object-contain transition-transform duration-700 group-hover:scale-110"
-        />
-
-        {/* Flechas del carrusel — solo si hay múltiples fotos */}
-        {hasGallery && (
-          <>
-            <button
-              onClick={handlePrevImage}
-              className="absolute left-2 top-1/2 -translate-y-1/2 z-20 bg-white/90 dark:bg-brand-800/90 text-brand-700 dark:text-brand-300 p-1.5 rounded-full shadow-md opacity-0 group-hover/slider:opacity-100 transition-opacity hover:bg-brand-50 dark:hover:bg-brand-700 border border-brand-100 dark:border-brand-700"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <button
-              onClick={handleNextImage}
-              className="absolute right-2 top-1/2 -translate-y-1/2 z-20 bg-white/90 dark:bg-brand-800/90 text-brand-700 dark:text-brand-300 p-1.5 rounded-full shadow-md opacity-0 group-hover/slider:opacity-100 transition-opacity hover:bg-brand-50 dark:hover:bg-brand-700 border border-brand-100 dark:border-brand-700"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </>
-        )}
       </div>
-
-      {/* Info Area */}
-      <div className="p-7 flex flex-col flex-grow">
-        <div className="mb-4">
-          <p className="text-[10px] font-black text-brand-400 dark:text-brand-500 uppercase tracking-[0.2em] mb-1">{laptop.marca}</p>
-          <h3 className="text-lg font-extrabold text-brand-800 dark:text-white leading-tight group-hover:text-brand-600 dark:group-hover:text-brand-400 transition-colors line-clamp-2">{laptop.modelo}</h3>
-        </div>
-
-        {/* Quick Specs */}
-        <div className="flex items-center gap-4 text-brand-500 dark:text-brand-400 mb-6 py-4 border-y border-brand-50 dark:border-brand-800/50">
-          <div className="flex items-center gap-1.5" title="Procesador">
-            <Cpu className="w-4 h-4 text-brand-400 dark:text-brand-500" />
-            <span className="text-xs font-bold text-brand-800 dark:text-brand-200">{laptop.cpu.split(' ').slice(0, 3).join(' ')}</span>
-          </div>
-          <div className="flex items-center gap-1.5" title="RAM">
-            <MemoryStick className="w-4 h-4 text-brand-400 dark:text-brand-500" />
-            <span className="text-xs font-bold text-brand-800 dark:text-brand-200">
-              {laptop.ram.split(' ').slice(0, 2).join(' ')}
-            </span>
-          </div>
-          <div className="flex items-center gap-1.5" title="Almacenamiento">
-            <Database className="w-4 h-4 text-brand-400 dark:text-brand-500" />
-            <span className="text-xs font-bold text-brand-800 dark:text-brand-200">{laptop.almacenamiento.split(' ').slice(0, 2).join(' ')}</span>
-          </div>
-        </div>
-
-        {/* Footer Card */}
-        <div className="mt-auto flex items-center justify-between">
-          {isOferta ? (
-            <div className="flex flex-col">
-              <div className="flex items-baseline gap-1.5">
-                <span className="text-2xl sm:text-3xl font-black text-orange-600 dark:text-orange-400 tracking-tighter">${precioOferta}</span>
-                <span className="text-[10px] font-bold text-orange-500 uppercase">USD</span>
-                <span className="text-xs font-semibold text-slate-400 line-through ml-1">${precioOriginal}</span>
-              </div>
-              {descuentoUsd > 0 && (
-                <span className="text-[10px] font-black text-emerald-700 dark:text-emerald-400">
-                  ¡Ahorras ${descuentoUsd.toFixed(0)} USD!
-                </span>
-              )}
-            </div>
-          ) : (
-            <div className="flex items-baseline gap-1">
-              <span className="text-2xl font-black text-brand-900 dark:text-white tracking-tighter">${laptop.precio}</span>
-              <span className="text-[10px] font-bold text-brand-400 dark:text-brand-500 uppercase">USD</span>
-            </div>
-          )}
-
-          <button
-            onClick={(e) => { e.stopPropagation(); onClick(); }}
-            className={`rounded-full px-4 py-1.5 text-[12px] font-bold transition-all hover:scale-105 ${
-              isOferta
-                ? 'bg-gradient-to-r from-orange-600 to-red-600 hover:from-orange-500 hover:to-red-500 text-white shadow-md shadow-orange-500/20'
-                : 'bg-brand-900 hover:bg-brand-800 dark:bg-brand-600 dark:hover:bg-brand-500 text-white ring-2 ring-brand-300 dark:ring-brand-400 hover:ring-brand-500'
-            }`}
-          >
-            {isOferta ? 'Ver oferta →' : 'Ver más'}
-          </button>
-        </div>
-      </div>
-    </div>
+    </motion.article>
   );
 }
