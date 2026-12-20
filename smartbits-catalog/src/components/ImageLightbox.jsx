@@ -5,11 +5,30 @@ import { X, ZoomIn, ZoomOut, ChevronLeft, ChevronRight } from 'lucide-react';
 import { getCloudinaryUrl } from '../utils/imageOptimizer.js';
 import { SPRING_SLIDER, BACKDROP_TRANSITION } from '../utils/motion';
 
-const ZOOM_STEPS = [1, 1.5, 2.5];
+const ZOOM_STEPS = [1, 1.5, 2.5, 4];
+const MIN_ZOOM = 1;
+const MAX_ZOOM = 4;
+
+function clamp(val, min, max) {
+  return Math.min(Math.max(val, min), max);
+}
+
+function getTouchDistance(t1, t2) {
+  return Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+}
+
+function getTouchMidpoint(t1, t2) {
+  return {
+    x: (t1.clientX + t2.clientX) / 2,
+    y: (t1.clientY + t2.clientY) / 2,
+  };
+}
 
 /**
  * Lightbox / Zoom HD fullscreen con:
- * - Controles de zoom (- / 1×–2.5× / +) y doble click/tap para zoom rápido.
+ * - Pinch-to-zoom fluido con 2 dedos (1×–4×) usando listeners no pasivos.
+ * - Controles de zoom (- / 1×–4× / +) y doble click/tap para zoom rápido.
+ * - Pan cuando hay zoom activo (1 dedo / mouse).
  * - Momentum Slider (drag="x" con inercia) en la imagen y en la tira de miniaturas.
  * - Gesto de swipe hacia abajo para cerrar en móvil cuando está a 1×.
  * - Navegación por teclado: ← → + - Esc.
@@ -25,46 +44,196 @@ export default function ImageLightbox({
 }) {
   const [index, setIndex] = useState(initialIndex);
   const [direction, setDirection] = useState(1);
-  const [zoomIdx, setZoomIdx] = useState(0);
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [isPinching, setIsPinching] = useState(false);
+
+  const stageRef = useRef(null);
   const thumbsRef = useRef(null);
   const thumbViewportRef = useRef(null);
+  const zoomRef = useRef(1);
+  const panRef = useRef({ x: 0, y: 0 });
+  const pinchRef = useRef(null);
+  const panDragRef = useRef(null);
 
   const validImages = images.length > 0 ? images : [fallback];
   const hasMultiple = validImages.length > 1;
   const safeIndex = Math.min(Math.max(index, 0), validImages.length - 1);
-  const zoom = ZOOM_STEPS[zoomIdx];
+  const isZoomed = zoom > 1.01;
+
+  useEffect(() => {
+    zoomRef.current = zoom;
+  }, [zoom]);
+
+  useEffect(() => {
+    panRef.current = pan;
+  }, [pan]);
+
+  const clampPan = useCallback((nextPan, targetZoom) => {
+    const el = stageRef.current;
+    if (!el || targetZoom <= 1.01) return { x: 0, y: 0 };
+    const rect = el.getBoundingClientRect();
+    const maxX = Math.max(0, (rect.width * (targetZoom - 1)) / 2);
+    const maxY = Math.max(0, (rect.height * (targetZoom - 1)) / 2);
+    return {
+      x: clamp(nextPan.x, -maxX, maxX),
+      y: clamp(nextPan.y, -maxY, maxY),
+    };
+  }, []);
+
+  const resetZoom = useCallback(() => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+    zoomRef.current = 1;
+    panRef.current = { x: 0, y: 0 };
+  }, []);
 
   const goTo = useCallback(
     (next, dir) => {
       const wrapped = (next + validImages.length) % validImages.length;
       setDirection(dir);
       setIndex(wrapped);
-      setZoomIdx(0);
+      resetZoom();
       onIndexChange?.(wrapped);
     },
-    [validImages.length, onIndexChange]
+    [validImages.length, onIndexChange, resetZoom]
   );
 
   const goPrev = useCallback(() => goTo(safeIndex - 1, -1), [goTo, safeIndex]);
   const goNext = useCallback(() => goTo(safeIndex + 1, 1), [goTo, safeIndex]);
 
   const zoomIn = useCallback(() => {
-    setZoomIdx((prev) => Math.min(prev + 1, ZOOM_STEPS.length - 1));
-  }, []);
+    setZoom((prev) => {
+      const nextStep = ZOOM_STEPS.find((s) => s > prev + 0.05) ?? MAX_ZOOM;
+      setPan((p) => clampPan(p, nextStep));
+      return nextStep;
+    });
+  }, [clampPan]);
 
   const zoomOut = useCallback(() => {
-    setZoomIdx((prev) => Math.max(prev - 1, 0));
-  }, []);
+    setZoom((prev) => {
+      const prevSteps = ZOOM_STEPS.filter((s) => s < prev - 0.05);
+      const nextStep = prevSteps.length > 0 ? prevSteps[prevSteps.length - 1] : MIN_ZOOM;
+      setPan((p) => (nextStep <= 1.01 ? { x: 0, y: 0 } : clampPan(p, nextStep)));
+      return nextStep;
+    });
+  }, [clampPan]);
 
-  const toggleZoom = () => {
-    setZoomIdx((prev) => (prev === 0 ? 1 : 0));
-  };
+  const toggleZoom = useCallback(() => {
+    if (zoomRef.current > 1.05) {
+      resetZoom();
+    } else {
+      setZoom(2);
+      setPan({ x: 0, y: 0 });
+    }
+  }, [resetZoom]);
+
+  // Pinch-to-zoom con 2 dedos + pan con 1 dedo cuando hay zoom activo (listeners no pasivos)
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!isOpen || !el) return undefined;
+
+    const handleTouchStart = (e) => {
+      if (e.touches.length === 2) {
+        e.preventDefault();
+        panDragRef.current = null;
+        const [t1, t2] = e.touches;
+        pinchRef.current = {
+          startDist: getTouchDistance(t1, t2),
+          startMid: getTouchMidpoint(t1, t2),
+          startZoom: zoomRef.current,
+          startPan: { ...panRef.current },
+        };
+        setIsPinching(true);
+      } else if (e.touches.length === 1 && zoomRef.current > 1.01) {
+        const t = e.touches[0];
+        panDragRef.current = {
+          startX: t.clientX,
+          startY: t.clientY,
+          startPan: { ...panRef.current },
+        };
+      }
+    };
+
+    const handleTouchMove = (e) => {
+      if (e.touches.length === 2 && pinchRef.current) {
+        e.preventDefault();
+        const [t1, t2] = e.touches;
+        const dist = getTouchDistance(t1, t2);
+        const mid = getTouchMidpoint(t1, t2);
+        const { startDist, startMid, startZoom, startPan } = pinchRef.current;
+        if (!startDist) return;
+
+        const ratio = dist / startDist;
+        const nextZoom = clamp(startZoom * ratio, MIN_ZOOM, MAX_ZOOM);
+        const deltaX = mid.x - startMid.x;
+        const deltaY = mid.y - startMid.y;
+        const nextPan = clampPan(
+          { x: startPan.x + deltaX, y: startPan.y + deltaY },
+          nextZoom
+        );
+
+        zoomRef.current = nextZoom;
+        panRef.current = nextPan;
+        setZoom(nextZoom);
+        setPan(nextPan);
+      } else if (e.touches.length === 1 && panDragRef.current && zoomRef.current > 1.01) {
+        e.preventDefault();
+        const t = e.touches[0];
+        const nextPan = clampPan(
+          {
+            x: panDragRef.current.startPan.x + (t.clientX - panDragRef.current.startX),
+            y: panDragRef.current.startPan.y + (t.clientY - panDragRef.current.startY),
+          },
+          zoomRef.current
+        );
+        panRef.current = nextPan;
+        setPan(nextPan);
+      }
+    };
+
+    const handleTouchEnd = (e) => {
+      if (e.touches.length < 2 && pinchRef.current) {
+        pinchRef.current = null;
+        setIsPinching(false);
+        if (zoomRef.current < 1.08) {
+          resetZoom();
+        } else {
+          const clamped = clampPan(panRef.current, zoomRef.current);
+          panRef.current = clamped;
+          setPan(clamped);
+        }
+      }
+      if (e.touches.length === 0) {
+        panDragRef.current = null;
+      } else if (e.touches.length === 1 && zoomRef.current > 1.01) {
+        const t = e.touches[0];
+        panDragRef.current = {
+          startX: t.clientX,
+          startY: t.clientY,
+          startPan: { ...panRef.current },
+        };
+      }
+    };
+
+    el.addEventListener('touchstart', handleTouchStart, { passive: false });
+    el.addEventListener('touchmove', handleTouchMove, { passive: false });
+    el.addEventListener('touchend', handleTouchEnd);
+    el.addEventListener('touchcancel', handleTouchEnd);
+
+    return () => {
+      el.removeEventListener('touchstart', handleTouchStart);
+      el.removeEventListener('touchmove', handleTouchMove);
+      el.removeEventListener('touchend', handleTouchEnd);
+      el.removeEventListener('touchcancel', handleTouchEnd);
+    };
+  }, [isOpen, clampPan, resetZoom]);
 
   useEffect(() => {
     if (!isOpen) return undefined;
     const handleKey = (e) => {
       if (e.key === 'Escape') {
-        if (zoomIdx > 0) setZoomIdx(0);
+        if (zoomRef.current > 1.01) resetZoom();
         else onClose?.();
       } else if (e.key === 'ArrowLeft' && hasMultiple) {
         goPrev();
@@ -78,11 +247,12 @@ export default function ImageLightbox({
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [isOpen, zoomIdx, hasMultiple, goPrev, goNext, zoomIn, zoomOut, onClose]);
+  }, [isOpen, hasMultiple, goPrev, goNext, zoomIn, zoomOut, resetZoom, onClose]);
 
   if (typeof document === 'undefined') return null;
 
   const src = getCloudinaryUrl(validImages[safeIndex], 'full') || validImages[safeIndex] || fallback;
+  const zoomLabel = Number.isInteger(zoom) ? `${zoom}×` : `${zoom.toFixed(1)}×`;
 
   return createPortal(
     <AnimatePresence>
@@ -97,7 +267,7 @@ export default function ImageLightbox({
           aria-label={`Galería ampliada: ${title}`}
           className="fixed inset-0 z-[10050] bg-[#0B1013]/96 flex flex-col justify-between p-4 sm:p-6 select-none"
           onClick={(e) => {
-            if (e.target === e.currentTarget && zoom === 1) onClose?.();
+            if (e.target === e.currentTarget && !isZoomed) onClose?.();
           }}
         >
           {/* Barra superior */}
@@ -118,7 +288,7 @@ export default function ImageLightbox({
                 <button
                   type="button"
                   onClick={zoomOut}
-                  disabled={zoomIdx === 0}
+                  disabled={!isZoomed}
                   aria-label="Alejar"
                   className="w-8 h-8 rounded-[8px] flex items-center justify-center text-[#F8FAFC] hover:bg-white/10 disabled:opacity-35 cursor-pointer"
                 >
@@ -127,15 +297,15 @@ export default function ImageLightbox({
                 <button
                   type="button"
                   onClick={toggleZoom}
-                  className="px-2.5 font-heading font-black text-[11px] text-[#5CE1E6] cursor-pointer"
+                  className="px-2.5 font-heading font-black text-[11px] text-[#5CE1E6] cursor-pointer min-w-[42px]"
                   title="Alternar zoom"
                 >
-                  {zoom}×
+                  {zoomLabel}
                 </button>
                 <button
                   type="button"
                   onClick={zoomIn}
-                  disabled={zoomIdx === ZOOM_STEPS.length - 1}
+                  disabled={zoom >= MAX_ZOOM - 0.01}
                   aria-label="Acercar"
                   className="w-8 h-8 rounded-[8px] flex items-center justify-center text-[#F8FAFC] hover:bg-white/10 disabled:opacity-35 cursor-pointer"
                 >
@@ -154,9 +324,9 @@ export default function ImageLightbox({
             </div>
           </div>
 
-          {/* Escenario central con Momentum Drag y Swipe Down para cerrar */}
+          {/* Escenario central con Pinch-to-Zoom, Pan, Momentum Drag y Swipe Down para cerrar */}
           <div className="relative flex-1 flex items-center justify-center my-4 min-h-0 max-w-[1360px] w-full mx-auto">
-            {hasMultiple && zoom === 1 && (
+            {hasMultiple && !isZoomed && (
               <>
                 <button
                   type="button"
@@ -183,7 +353,11 @@ export default function ImageLightbox({
               </>
             )}
 
-            <div className="relative w-full h-full max-w-4xl max-h-[68vh] rounded-[24px] bg-[#E8F3F6] overflow-hidden flex items-center justify-center">
+            <div
+              ref={stageRef}
+              style={{ touchAction: 'none' }}
+              className="relative w-full h-full max-w-4xl max-h-[68vh] rounded-[24px] bg-[#E8F3F6] overflow-hidden flex items-center justify-center"
+            >
               <AnimatePresence initial={false} custom={direction} mode="popLayout">
                 <motion.div
                   key={`${safeIndex}-${src}`}
@@ -192,11 +366,11 @@ export default function ImageLightbox({
                   animate={{ x: 0, opacity: 1 }}
                   exit={{ x: direction > 0 ? -70 : 70, opacity: 0 }}
                   transition={SPRING_SLIDER}
-                  drag={zoom > 1 ? true : hasMultiple ? true : 'y'}
-                  dragConstraints={zoom > 1 ? { left: -320, right: 320, top: -240, bottom: 240 } : { left: 0, right: 0, top: 0, bottom: 0 }}
-                  dragElastic={zoom > 1 ? 0.15 : 0.3}
+                  drag={!isPinching && !isZoomed ? (hasMultiple ? true : 'y') : false}
+                  dragConstraints={{ left: 0, right: 0, top: 0, bottom: 0 }}
+                  dragElastic={0.3}
                   onDragEnd={(_, info) => {
-                    if (zoom > 1) return;
+                    if (isZoomed || isPinching) return;
                     if (info.offset.y > 120 || info.velocity.y > 550) {
                       onClose?.();
                       return;
@@ -209,16 +383,37 @@ export default function ImageLightbox({
                     }
                   }}
                   onDoubleClick={toggleZoom}
+                  onMouseDown={(e) => {
+                    if (!isZoomed) return;
+                    e.preventDefault();
+                    const startX = e.clientX;
+                    const startY = e.clientY;
+                    const startPan = { ...panRef.current };
+                    const onMove = (ev) => {
+                      const nextPan = clampPan(
+                        { x: startPan.x + (ev.clientX - startX), y: startPan.y + (ev.clientY - startY) },
+                        zoomRef.current
+                      );
+                      panRef.current = nextPan;
+                      setPan(nextPan);
+                    };
+                    const onUp = () => {
+                      window.removeEventListener('mousemove', onMove);
+                      window.removeEventListener('mouseup', onUp);
+                    };
+                    window.addEventListener('mousemove', onMove);
+                    window.addEventListener('mouseup', onUp);
+                  }}
                   className={`w-full h-full flex items-center justify-center p-4 sm:p-8 ${
-                    zoom > 1 ? 'cursor-grab active:cursor-grabbing' : 'cursor-zoom-in'
+                    isZoomed ? 'cursor-grab active:cursor-grabbing' : 'cursor-zoom-in'
                   }`}
                 >
                   <motion.img
                     src={src}
                     alt={`${title} - imagen ${safeIndex + 1}`}
                     draggable={false}
-                    animate={{ scale: zoom }}
-                    transition={SPRING_SLIDER}
+                    animate={{ scale: zoom, x: pan.x, y: pan.y }}
+                    transition={isPinching ? { duration: 0 } : SPRING_SLIDER}
                     onError={(e) => {
                       e.currentTarget.onerror = null;
                       e.currentTarget.src = fallback;
@@ -274,7 +469,7 @@ export default function ImageLightbox({
             )}
 
             <div className="px-4 py-2 rounded-[14px] bg-[#5CE1E6] text-[#0B1013] font-heading font-black text-[10.5px] sm:text-xs tracking-wide text-center">
-              <span className="sm:hidden">Doble toque para zoom • Desliza abajo para cerrar</span>
+              <span className="sm:hidden">Pellizca o doble toque para zoom • Desliza abajo para cerrar</span>
               <span className="hidden sm:inline">Doble clic para zoom • Teclas ← → navegar • Esc cerrar</span>
             </div>
           </div>
