@@ -4,7 +4,6 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { PackageSearch } from 'lucide-react';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
-import { migrateMockToFirestore } from '../data/migrateData';
 import LaptopCard from '../components/LaptopCard';
 import CompareBar from '../components/CompareBar';
 import FiltersSheet from '../components/FiltersSheet';
@@ -85,11 +84,6 @@ export default function Catalog() {
     [laptops]
   );
 
-  const totalHistoricoCount = useMemo(
-    () => laptops.filter((l) => !l.borrador).length,
-    [laptops]
-  );
-
   const vendidosCount = useMemo(
     () =>
       laptops.filter(
@@ -97,6 +91,8 @@ export default function Catalog() {
       ).length,
     [laptops]
   );
+
+  const vendidosDisplay = Math.max(100, Math.floor(vendidosCount / 10) * 10);
 
   const disponiblesCount = useMemo(
     () =>
@@ -287,18 +283,6 @@ export default function Catalog() {
             <p className="hidden sm:block mt-4 text-sm text-[#94A3B8] max-w-xl leading-relaxed">
               Equipos nuevos y usados certificados con +20 pruebas de laboratorio, estado estético verificado y garantía directa.
             </p>
-
-            {import.meta.env.DEV && (
-              <div className="mt-4">
-                <button
-                  type="button"
-                  onClick={migrateMockToFirestore}
-                  className="px-3.5 py-1.5 rounded-[10px] border border-white/20 text-[11px] font-bold text-[#94A3B8] hover:text-[#5CE1E6] hover:border-[#5CE1E6] transition-colors cursor-pointer"
-                >
-                  Migrar Datos (Dev)
-                </button>
-              </div>
-            )}
           </motion.div>
 
           {/* Bloques de impacto 5 cols */}
@@ -324,12 +308,10 @@ export default function Catalog() {
               className="rounded-[24px] bg-[#5CE1E6] p-5 sm:p-6 flex flex-col justify-center"
             >
               <p className="font-heading font-black text-[22px] sm:text-[32px] text-[#0B1013] leading-none tracking-[-0.03em]">
-                {vendidosCount > 0 ? `+${vendidosCount} EQUIPOS` : `${totalHistoricoCount} EQUIPOS`}
-                {vendidosCount > 0 && (
-                  <span className="block sm:inline sm:ml-2 text-[13px] sm:text-[15px] font-bold uppercase tracking-wide text-[#0F172A]">
-                    vendidos
-                  </span>
-                )}
+                +{vendidosDisplay} EQUIPOS
+                <span className="block sm:inline sm:ml-2 text-[13px] sm:text-[15px] font-bold uppercase tracking-wide text-[#0F172A]">
+                  vendidos
+                </span>
               </p>
               <p className="mt-1.5 text-[11px] sm:text-xs font-heading font-black uppercase tracking-wide text-[#0F172A]">
                 {disponiblesCount} {disponiblesCount === 1 ? 'DISPONIBLE HOY' : 'DISPONIBLES HOY'}
