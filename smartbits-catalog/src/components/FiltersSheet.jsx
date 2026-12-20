@@ -219,10 +219,10 @@ export default function FiltersSheet({
                   animate={{ y: 0, opacity: 1 }}
                   exit={{ y: '100%', opacity: 0 }}
                   transition={SPRING_MODAL}
-                  className="relative z-10 w-full md:max-w-lg max-h-[88vh] overflow-y-auto custom-scrollbar rounded-t-[32px] md:rounded-[28px] bg-[#0B1013] border-t-[1.5px] md:border-[1.5px] border-[#5CE1E6]/55 p-5 sm:p-6 pb-safe flex flex-col gap-5 text-[#F8FAFC]"
+                  className="relative z-10 w-full md:max-w-lg max-h-[88vh] overflow-y-auto custom-scrollbar rounded-t-[32px] md:rounded-[28px] bg-[#FFFFFF] dark:bg-[#0B1013] border-t-[1.5px] md:border-[1.5px] border-[#0B8B91]/40 dark:border-[#5CE1E6]/55 p-5 sm:p-6 pb-safe flex flex-col gap-5 text-[#0B1013] dark:text-[#F8FAFC]"
                 >
                   {/* Handle móvil */}
-                  <div className="w-12 h-1.5 rounded-full bg-white/20 mx-auto md:hidden shrink-0" />
+                  <div className="w-12 h-1.5 rounded-full bg-[#0B1013]/15 dark:bg-white/20 mx-auto md:hidden shrink-0" />
 
                   <div className="flex items-center justify-between gap-4">
                     <h2 className="font-heading font-black text-xl uppercase tracking-tight">
@@ -242,7 +242,7 @@ export default function FiltersSheet({
                         type="button"
                         onClick={() => setIsOpen(false)}
                         aria-label="Cerrar filtros"
-                        className="w-9 h-9 rounded-[12px] bg-[#141E24] border border-white/15 flex items-center justify-center text-[#F8FAFC] hover:border-[#5CE1E6] cursor-pointer"
+                        className="w-9 h-9 rounded-[12px] bg-[#E8F3F6] dark:bg-[#141E24] border border-[#0B1013]/15 dark:border-white/15 flex items-center justify-center text-[#0B1013] dark:text-[#F8FAFC] hover:border-[#0B8B91] dark:hover:border-[#5CE1E6] cursor-pointer"
                       >
                         <X className="w-4 h-4" />
                       </button>
@@ -251,7 +251,7 @@ export default function FiltersSheet({
 
                   {/* Marca */}
                   <div className="space-y-2">
-                    <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#94A3B8]">
+                    <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#475569] dark:text-[#94A3B8]">
                       Marca
                     </p>
                     <div className="flex flex-wrap gap-2">
@@ -265,7 +265,7 @@ export default function FiltersSheet({
                             className={`px-3.5 py-2 rounded-[12px] text-xs font-heading transition-colors cursor-pointer ${
                               active
                                 ? 'bg-[#5CE1E6] text-[#0B1013] font-black'
-                                : 'bg-[#141E24] text-[#F8FAFC] font-bold border border-white/15 hover:border-[#5CE1E6]/60'
+                                : 'bg-[#E8F3F6] dark:bg-[#141E24] text-[#0B1013] dark:text-[#F8FAFC] font-bold border border-[#0B1013]/15 dark:border-white/15 hover:border-[#0B8B91] dark:hover:border-[#5CE1E6]/60'
                             }`}
                           >
                             {brand}
@@ -278,32 +278,32 @@ export default function FiltersSheet({
                   {/* CPU & RAM */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-2">
-                      <label className="block text-[11px] font-bold uppercase tracking-[0.14em] text-[#94A3B8]">
+                      <label className="block text-[11px] font-bold uppercase tracking-[0.14em] text-[#475569] dark:text-[#94A3B8]">
                         Procesador
                       </label>
                       <select
                         value={selectedCpu}
                         onChange={(e) => setSelectedCpu(e.target.value)}
-                        className="w-full h-11 px-3.5 rounded-[14px] bg-[#141E24] text-[#F8FAFC] text-xs font-bold border-[1.5px] border-[#5CE1E6]/50 focus:outline-none focus:border-[#5CE1E6] cursor-pointer"
+                        className="w-full h-11 px-3.5 rounded-[14px] bg-[#E8F3F6] dark:bg-[#141E24] text-[#0B1013] dark:text-[#F8FAFC] text-xs font-bold border-[1.5px] border-[#0B8B91]/45 dark:border-[#5CE1E6]/50 focus:outline-none focus:border-[#0B8B91] dark:focus:border-[#5CE1E6] cursor-pointer"
                       >
                         {cpuOptions.map((c) => (
-                          <option key={c} value={c} className="bg-[#0B1013]">
+                          <option key={c} value={c} className="bg-[#FFFFFF] text-[#0B1013] dark:bg-[#0B1013] dark:text-[#F8FAFC]">
                             {c}
                           </option>
                         ))}
                       </select>
                     </div>
                     <div className="space-y-2">
-                      <label className="block text-[11px] font-bold uppercase tracking-[0.14em] text-[#94A3B8]">
+                      <label className="block text-[11px] font-bold uppercase tracking-[0.14em] text-[#475569] dark:text-[#94A3B8]">
                         Memoria RAM
                       </label>
                       <select
                         value={selectedRam}
                         onChange={(e) => setSelectedRam(e.target.value)}
-                        className="w-full h-11 px-3.5 rounded-[14px] bg-[#141E24] text-[#F8FAFC] text-xs font-bold border border-white/20 focus:outline-none focus:border-[#5CE1E6] cursor-pointer"
+                        className="w-full h-11 px-3.5 rounded-[14px] bg-[#E8F3F6] dark:bg-[#141E24] text-[#0B1013] dark:text-[#F8FAFC] text-xs font-bold border border-[#0B1013]/15 dark:border-white/20 focus:outline-none focus:border-[#0B8B91] dark:focus:border-[#5CE1E6] cursor-pointer"
                       >
                         {ramOptions.map((r) => (
-                          <option key={r} value={r} className="bg-[#0B1013]">
+                          <option key={r} value={r} className="bg-[#FFFFFF] text-[#0B1013] dark:bg-[#0B1013] dark:text-[#F8FAFC]">
                             {r}
                           </option>
                         ))}
@@ -313,7 +313,7 @@ export default function FiltersSheet({
 
                   {/* Almacenamiento SSD */}
                   <div className="space-y-2">
-                    <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#94A3B8]">
+                    <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#475569] dark:text-[#94A3B8]">
                       Almacenamiento SSD
                     </p>
                     <div className="flex flex-wrap gap-2">
@@ -327,7 +327,7 @@ export default function FiltersSheet({
                             className={`px-3.5 py-2 rounded-[12px] text-xs font-heading transition-colors cursor-pointer ${
                               active
                                 ? 'bg-[#5CE1E6] text-[#0B1013] font-black'
-                                : 'bg-[#141E24] text-[#F8FAFC] font-bold border border-white/15 hover:border-[#5CE1E6]/60'
+                                : 'bg-[#E8F3F6] dark:bg-[#141E24] text-[#0B1013] dark:text-[#F8FAFC] font-bold border border-[#0B1013]/15 dark:border-white/15 hover:border-[#0B8B91] dark:hover:border-[#5CE1E6]/60'
                             }`}
                           >
                             {st}
@@ -338,12 +338,12 @@ export default function FiltersSheet({
                   </div>
 
                   {/* Precio Máximo */}
-                  <div className="rounded-[18px] bg-[#141E24] border border-white/15 p-4 space-y-3">
+                  <div className="rounded-[18px] bg-[#E8F3F6] dark:bg-[#141E24] border border-[#0B1013]/15 dark:border-white/15 p-4 space-y-3">
                     <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#94A3B8]">
+                      <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#475569] dark:text-[#94A3B8]">
                         Precio máximo
                       </span>
-                      <span className="font-heading font-black text-base text-[#5CE1E6]">
+                      <span className="font-heading font-black text-base text-[#0B8B91] dark:text-[#5CE1E6]">
                         ${maxPrice} USD
                       </span>
                     </div>
@@ -354,9 +354,9 @@ export default function FiltersSheet({
                       step="50"
                       value={maxPrice}
                       onChange={(e) => setMaxPrice(Number(e.target.value))}
-                      className="w-full accent-[#5CE1E6] cursor-pointer"
+                      className="w-full accent-[#0B8B91] dark:accent-[#5CE1E6] cursor-pointer"
                     />
-                    <div className="flex justify-between text-[10px] font-semibold text-[#94A3B8]">
+                    <div className="flex justify-between text-[10px] font-semibold text-[#475569] dark:text-[#94A3B8]">
                       <span>$100</span>
                       <span>$1,300</span>
                       <span>$2,500</span>
@@ -365,7 +365,7 @@ export default function FiltersSheet({
 
                   {/* Disponibilidad */}
                   <div className="space-y-2">
-                    <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#94A3B8]">
+                    <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#475569] dark:text-[#94A3B8]">
                       Disponibilidad
                     </p>
                     <div className="grid grid-cols-3 gap-2">
@@ -378,8 +378,8 @@ export default function FiltersSheet({
                             onClick={() => setSelectedAvailability(av)}
                             className={`px-3 py-2.5 rounded-[12px] text-[11px] font-heading transition-colors cursor-pointer ${
                               active
-                                ? 'bg-[#E8F3F6] text-[#0B1013] font-black'
-                                : 'bg-[#141E24] text-[#F8FAFC] font-bold border border-white/15 hover:border-[#5CE1E6]/60'
+                                ? 'bg-[#0B1013] text-[#5CE1E6] dark:bg-[#E8F3F6] dark:text-[#0B1013] font-black'
+                                : 'bg-[#E8F3F6] dark:bg-[#141E24] text-[#0B1013] dark:text-[#F8FAFC] font-bold border border-[#0B1013]/15 dark:border-white/15 hover:border-[#0B8B91] dark:hover:border-[#5CE1E6]/60'
                             }`}
                           >
                             {av === 'Disponible' ? 'Disponible hoy' : av}
