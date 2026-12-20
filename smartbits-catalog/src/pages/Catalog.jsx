@@ -306,15 +306,15 @@ export default function Catalog() {
                 </>
               }
               back={
-                <div className="relative w-full h-full p-4 sm:p-5 flex flex-col justify-between gap-2 overflow-hidden">
+                <div className="relative flex-1 w-full p-4 sm:p-5 flex flex-col justify-between gap-2">
                   <Activity
                     aria-hidden="true"
                     strokeWidth={1.6}
                     className="pointer-events-none absolute -bottom-4 -right-4 w-24 h-24 sm:w-28 sm:h-28 text-[#0B1013]/20"
                   />
-                  <div className="relative z-10 inline-flex self-start items-center gap-1.5 px-2.5 py-1 rounded-[10px] bg-[#0B1013] text-[#F8FAFC]">
+                  <div className="relative z-10 self-start flex items-center gap-1.5 px-2.5 py-1.5 rounded-[10px] bg-[#0B1013] text-[#F8FAFC] leading-none">
                     <Activity className="w-3.5 h-3.5 shrink-0 text-[#FECDD3]" />
-                    <span className="text-[9.5px] sm:text-[10.5px] font-heading font-black uppercase tracking-[0.12em]">
+                    <span className="text-[9.5px] sm:text-[10.5px] font-heading font-black uppercase tracking-[0.12em] leading-none">
                       En vivo
                     </span>
                   </div>
@@ -346,15 +346,15 @@ export default function Catalog() {
                 </>
               }
               back={
-                <div className="relative w-full h-full p-4 sm:p-5 flex flex-col justify-between gap-2 overflow-hidden">
+                <div className="relative flex-1 w-full p-4 sm:p-5 flex flex-col justify-between gap-2">
                   <ShieldCheck
                     aria-hidden="true"
                     strokeWidth={1.6}
                     className="pointer-events-none absolute -bottom-4 -right-4 w-24 h-24 sm:w-28 sm:h-28 text-[#0B1013]/15"
                   />
-                  <div className="relative z-10 inline-flex self-start items-center gap-1.5 px-2.5 py-1 rounded-[10px] bg-[#0B1013] text-[#5CE1E6]">
+                  <div className="relative z-10 self-start flex items-center gap-1.5 px-2.5 py-1.5 rounded-[10px] bg-[#0B1013] text-[#5CE1E6] leading-none">
                     <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                    <span className="text-[9.5px] sm:text-[10.5px] font-heading font-black uppercase tracking-[0.12em]">
+                    <span className="text-[9.5px] sm:text-[10.5px] font-heading font-black uppercase tracking-[0.12em] leading-none">
                       Garantía
                     </span>
                   </div>

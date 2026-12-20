@@ -88,8 +88,11 @@ export default function HeroFlipCard({
       >
         <motion.div
           animate={{ rotateY: isFlipped ? 180 : 0 }}
-          transition={{ type: 'spring', stiffness: 260, damping: 24, mass: 0.9 }}
-          style={{ transformStyle: 'preserve-3d' }}
+          transition={{ type: 'spring', stiffness: 280, damping: 30, mass: 0.9 }}
+          style={{
+            transformStyle: 'preserve-3d',
+            willChange: 'transform',
+          }}
           className="relative grid w-full h-full"
         >
           {/* Cara frontal */}
@@ -97,6 +100,7 @@ export default function HeroFlipCard({
             style={{
               backfaceVisibility: 'hidden',
               WebkitBackfaceVisibility: 'hidden',
+              transform: 'rotateY(0deg) translateZ(1px)',
             }}
             className={`col-start-1 row-start-1 rounded-[24px] p-5 sm:p-6 flex flex-col justify-center ${frontClassName}`}
           >
@@ -108,9 +112,9 @@ export default function HeroFlipCard({
             style={{
               backfaceVisibility: 'hidden',
               WebkitBackfaceVisibility: 'hidden',
-              transform: 'rotateY(180deg)',
+              transform: 'rotateY(180deg) translateZ(1px)',
             }}
-            className={`col-start-1 row-start-1 rounded-[24px] overflow-hidden flex flex-col justify-center ${backClassName}`}
+            className={`col-start-1 row-start-1 rounded-[24px] overflow-hidden flex flex-col ${backClassName}`}
           >
             {back}
           </div>
