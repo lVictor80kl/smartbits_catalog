@@ -63,8 +63,8 @@ export default function LaptopCard({
           : 'border-[1.5px] border-[var(--sb-border-subtle)] hover:border-[#5CE1E6]'
       }`}
     >
-      {/* Escenario de foto light (#E8F3F6) con Momentum Slider */}
-      <div className="relative aspect-[4/3] w-full rounded-[20px] bg-[#E8F3F6] overflow-hidden p-3 sm:p-4 mb-3.5">
+      {/* Escenario hero full-bleed (#E8F3F6) con Momentum Slider */}
+      <div className="relative aspect-[4/3] w-full rounded-[20px] bg-[#E8F3F6] overflow-hidden mb-3.5">
         {/* Badges superiores */}
         <div className="absolute top-3 left-3 right-3 z-20 flex items-start justify-between gap-2 pointer-events-none">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -116,7 +116,8 @@ export default function LaptopCard({
           showArrowsOnHover
           showDots={images.length > 1}
           cloudinarySize="card"
-          imageClassName="p-2 pt-7 group-hover:scale-105"
+          fit="cover"
+          imageClassName="group-hover:scale-105"
         />
       </div>
 

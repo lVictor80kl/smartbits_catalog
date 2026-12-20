@@ -22,6 +22,7 @@ export default function MomentumGallery({
   showCounter = false,
   showDots = true,
   cloudinarySize = 'card',
+  fit = 'contain', // 'contain' | 'cover'
 }) {
   const [internalIndex, setInternalIndex] = useState(0);
   const [direction, setDirection] = useState(1);
@@ -145,7 +146,7 @@ export default function MomentumGallery({
               e.currentTarget.onerror = null;
               e.currentTarget.src = fallback;
             }}
-            className={`w-full h-full object-contain pointer-events-none transition-transform duration-300 ease-out ${imageClassName}`}
+            className={`w-full h-full ${fit === 'cover' ? 'object-cover' : 'object-contain'} pointer-events-none transition-transform duration-300 ease-out ${imageClassName}`}
           />
         </motion.div>
       </AnimatePresence>

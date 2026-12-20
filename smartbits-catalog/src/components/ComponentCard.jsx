@@ -33,8 +33,8 @@ export default function ComponentCard({
           : 'border-[1.5px] border-[var(--sb-border-subtle)] hover:border-[#5CE1E6]'
       }`}
     >
-      {/* Escenario de foto #E8F3F6 */}
-      <div className="relative aspect-[4/3] w-full rounded-[20px] bg-[#E8F3F6] p-4 mb-3.5 overflow-hidden flex items-center justify-center">
+      {/* Escenario hero full-bleed (#E8F3F6) */}
+      <div className="relative aspect-[4/3] w-full rounded-[20px] bg-[#E8F3F6] mb-3.5 overflow-hidden">
         <div className="absolute top-3 left-3 right-3 z-10 flex items-start justify-between gap-2">
           <div className="flex flex-wrap gap-1.5">
             <span className="px-2.5 py-1 rounded-[10px] bg-[#0B1013] text-[#5CE1E6] font-heading font-black text-[9.5px] uppercase tracking-wider">
@@ -80,7 +80,7 @@ export default function ComponentCard({
             e.currentTarget.onerror = null;
             e.currentTarget.src = '/default-component.png';
           }}
-          className="w-full h-full object-contain pt-6 transition-transform duration-300 ease-out group-hover:scale-105"
+          className="w-full h-full object-cover transition-transform duration-300 ease-out group-hover:scale-105"
         />
       </div>
 
