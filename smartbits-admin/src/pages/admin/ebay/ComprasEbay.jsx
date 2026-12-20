@@ -207,28 +207,33 @@ export default function ComprasEbay() {
       }
     });
 
+    const isRealEbayOrd = (ord) => {
+      const c = String(ord || '').replace(/^#/, '').trim().toLowerCase();
+      if (!c || c.startsWith('order_') || c.startsWith('order-') || c.startsWith('item_') || c.startsWith('item-') || c.startsWith('ebay_') || c.startsWith('temp_')) return false;
+      return c.length >= 8;
+    };
+
+    const getKeepScore = (item) => {
+      const hasInv = (item.estado === 'en_inventario' || item.inventario_id) ? 100 : 0;
+      const lapMatch = laptops.find(l => (l.order_id || '').trim().toLowerCase() === (item.orderId || '').trim().toLowerCase());
+      const matchLap = lapMatch ? 50 : 0;
+      const isPaid = (!item.sin_pagar && item.estado_pago !== 'pendiente') ? 30 : 0;
+      const hasTrk = item.tracking_usa ? 20 : 0;
+      const realOrd = isRealEbayOrd(item.orderId) ? 15 : 0;
+      const hasLineId = item.orderLineItemId ? 5 : 0;
+      return hasInv + matchLap + isPaid + hasTrk + realOrd + hasLineId;
+    };
+
     byItemId.forEach((items) => {
       if (items.length > 1) {
         // Ordenar para determinar cuál es el ORIGINAL legítimo y cuáles los DUPLICADOS:
         items.sort((a, b) => {
-          // Puntuación:
-          // 1° Ficha formalmente asignada o en_inventario
-          const aHasInv = (a.estado === 'en_inventario' || a.inventario_id) ? 100 : 0;
-          const bHasInv = (b.estado === 'en_inventario' || b.inventario_id) ? 100 : 0;
-
-          // 2° Coincidencia de orderId con una laptop de inventario con modelo afín
-          const aLap = laptops.find(l => (l.order_id || '').trim().toLowerCase() === (a.orderId || '').trim().toLowerCase());
-          const bLap = laptops.find(l => (l.order_id || '').trim().toLowerCase() === (b.orderId || '').trim().toLowerCase());
-          const aMatchLap = aLap ? 50 : 0;
-          const bMatchLap = bLap ? 50 : 0;
-
-          // 3° Tiene tracking USA válido
-          const aTrk = a.tracking_usa ? 20 : 0;
-          const bTrk = b.tracking_usa ? 20 : 0;
-
-          const scoreA = aHasInv + aMatchLap + aTrk;
-          const scoreB = bHasInv + bMatchLap + bTrk;
-          return scoreB - scoreA;
+          const diff = getKeepScore(b) - getKeepScore(a);
+          if (diff !== 0) return diff;
+          // Desempate final: conservar el más recientemente actualizado/sincronizado
+          const ta = a.fecha_actualizacion?.seconds || a.fecha_sincronizacion?.seconds || 0;
+          const tb = b.fecha_actualizacion?.seconds || b.fecha_sincronizacion?.seconds || 0;
+          return tb - ta;
         });
 
         // El primero (items[0]) se conserva; los demás son duplicados
@@ -276,9 +281,11 @@ export default function ComprasEbay() {
       subGroups.forEach(grp => {
         if (grp.length > 1) {
           grp.sort((a, b) => {
-            const scoreA = (a.estado === 'en_inventario' ? 10 : 0) + (a.tracking_usa ? 5 : 0) + (a.inventario_id ? 5 : 0);
-            const scoreB = (b.estado === 'en_inventario' ? 10 : 0) + (b.tracking_usa ? 5 : 0) + (b.inventario_id ? 5 : 0);
-            return scoreB - scoreA;
+            const diff = getKeepScore(b) - getKeepScore(a);
+            if (diff !== 0) return diff;
+            const ta = a.fecha_actualizacion?.seconds || a.fecha_sincronizacion?.seconds || 0;
+            const tb = b.fecha_actualizacion?.seconds || b.fecha_sincronizacion?.seconds || 0;
+            return tb - ta;
           });
           grp.slice(1).forEach(dup => {
             if (!processedIds.has(dup.id)) {
@@ -305,13 +312,20 @@ export default function ComprasEbay() {
     }
 
     const cleanOrderId = (item.orderId || '').trim();
+    const orderMatchesCompra = (invOrderId) => {
+      const invOrd = String(invOrderId || '').trim();
+      if (!cleanOrderId || !invOrd) return true;
+      if (invOrd === cleanOrderId) return true;
+      const hist = Array.isArray(item.orderIds_historicos) ? item.orderIds_historicos : [];
+      return hist.some(h => String(h || '').trim() === invOrd);
+    };
 
     // A. Si está explícitamente asignado por tipo e ID
     if (item.tipo_inventario === 'laptop' && item.inventario_id) {
       const found = laptops.find(l => l.id === item.inventario_id);
       if (found) {
-        // Si fue auto-vinculado anteriormente y el order_id no coincide, ignorar la asociación espuria
-        if (item.vinculado_automatico && cleanOrderId && found.order_id && found.order_id.trim() !== cleanOrderId) {
+        // Si fue auto-vinculado anteriormente y el order_id no coincide (ni está en historial), ignorar la asociación espuria
+        if (item.vinculado_automatico && !orderMatchesCompra(found.order_id)) {
           return null;
         }
         return { type: 'laptop', item: found };
@@ -320,7 +334,7 @@ export default function ComprasEbay() {
     if (item.tipo_inventario === 'componente' && item.inventario_id) {
       const found = componentes.find(c => c.id === item.inventario_id);
       if (found) {
-        if (item.vinculado_automatico && cleanOrderId && found.order_id && found.order_id.trim() !== cleanOrderId) {
+        if (item.vinculado_automatico && !orderMatchesCompra(found.order_id)) {
           return null;
         }
         return { type: 'componente', item: found };
@@ -330,7 +344,7 @@ export default function ComprasEbay() {
     // B. Por ebay_compra_id en la ficha de inventario
     const lapByEbay = laptops.find(l => l.ebay_compra_id === item.id);
     if (lapByEbay) {
-      if (item.vinculado_automatico && cleanOrderId && lapByEbay.order_id && lapByEbay.order_id.trim() !== cleanOrderId) {
+      if (item.vinculado_automatico && !orderMatchesCompra(lapByEbay.order_id)) {
         return null;
       }
       return { type: 'laptop', item: lapByEbay };
@@ -338,7 +352,7 @@ export default function ComprasEbay() {
 
     const compByEbay = componentes.find(c => c.ebay_compra_id === item.id);
     if (compByEbay) {
-      if (item.vinculado_automatico && cleanOrderId && compByEbay.order_id && compByEbay.order_id.trim() !== cleanOrderId) {
+      if (item.vinculado_automatico && !orderMatchesCompra(compByEbay.order_id)) {
         return null;
       }
       return { type: 'componente', item: compByEbay };

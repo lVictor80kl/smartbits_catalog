@@ -748,6 +748,26 @@ function formatFirestoreFields(order) {
   return fields;
 }
 
+function isTempOrderIdClient(orderId) {
+  const c = String(orderId || '').replace(/^#/, '').trim().toLowerCase();
+  if (!c) return true;
+  return (
+    c.startsWith('item_') ||
+    c.startsWith('item-') ||
+    c.startsWith('ebay_') ||
+    c.startsWith('order_') ||
+    c.startsWith('order-') ||
+    c.startsWith('temp_') ||
+    c.length < 8
+  );
+}
+
+function getArrayStringValues(fieldObj) {
+  const vals = fieldObj?.arrayValue?.values;
+  if (!Array.isArray(vals)) return [];
+  return vals.map(v => String(v?.stringValue || '').trim()).filter(Boolean);
+}
+
 async function syncOrderToFirestore(order) {
   const uniqueKey = order.uniqueKey || (order.itemId ? `${order.orderId}_${order.itemId}` : `${order.orderId || 'ord'}`);
   const safeDocKey = String(uniqueKey).replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -756,6 +776,7 @@ async function syncOrderToFirestore(order) {
 
   let actualDocUrl = docUrl;
   let targetDocId = docId;
+  let matchedVia = 'direct';
 
   // 1. Verificar si ya existe con el nuevo formato de ID
   let getRes = await fetch(docUrl, {
@@ -845,6 +866,7 @@ async function syncOrderToFirestore(order) {
             const docName = matched.name;
             actualDocUrl = `https://firestore.googleapis.com/v1/${docName}`;
             targetDocId = docName.split('/').pop();
+            matchedVia = 'orderId';
             getRes = {
               ok: true,
               status: 200,
@@ -855,6 +877,110 @@ async function syncOrderToFirestore(order) {
       }
     } catch (queryErr) {
       console.warn('[Smartbits] Error buscando orden existente por query:', queryErr);
+    }
+  }
+
+  // 4. Si aún da 404, comprobar historial de orderIds (evita recrear una orden cuyo ID ya cambió al pagar)
+  if (getRes.status === 404 && order.orderId && !isTempOrderIdClient(order.orderId)) {
+    try {
+      const queryUrl = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents:runQuery`;
+      const histRes = await fetch(queryUrl, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${currentToken}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          structuredQuery: {
+            from: [{ collectionId: 'compras_ebay' }],
+            where: {
+              fieldFilter: {
+                field: { fieldPath: 'orderIds_historicos' },
+                op: 'ARRAY_CONTAINS',
+                value: { stringValue: String(order.orderId).trim() }
+              }
+            },
+            limit: 5
+          }
+        })
+      });
+      if (histRes.ok) {
+        const histData = await histRes.json();
+        const rawItemId = String(order.itemId || '').replace(/_u[0-9]+$/, '').trim();
+        const histDoc = (histData || [])
+          .filter(it => it && it.document && it.document.name)
+          .map(it => it.document)
+          .find(d => {
+            if (d.fields?.es_lote_dividido?.booleanValue) return false;
+            const dItem = String(d.fields?.itemId?.stringValue || '').replace(/_u[0-9]+$/, '').trim();
+            return !rawItemId || !dItem || dItem === rawItemId;
+          });
+        if (histDoc) {
+          actualDocUrl = `https://firestore.googleapis.com/v1/${histDoc.name}`;
+          targetDocId = histDoc.name.split('/').pop();
+          matchedVia = 'history';
+          getRes = {
+            ok: true,
+            status: 200,
+            json: async () => histDoc
+          };
+        }
+      }
+    } catch (histErr) {
+      console.warn('[Smartbits] Error buscando orden en orderIds_historicos:', histErr);
+    }
+  }
+
+  // 5. Fallback controlado por itemId si el doc previo era sin_pagar o tenía orderId temporal
+  const rawNumericItemId = String(order.itemId || '').replace(/_u[0-9]+$/, '').trim();
+  if (getRes.status === 404 && /^\d{8,16}$/.test(rawNumericItemId)) {
+    try {
+      const queryUrl = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents:runQuery`;
+      const itemRes = await fetch(queryUrl, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${currentToken}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          structuredQuery: {
+            from: [{ collectionId: 'compras_ebay' }],
+            where: {
+              fieldFilter: {
+                field: { fieldPath: 'itemId' },
+                op: 'EQUAL',
+                value: { stringValue: rawNumericItemId }
+              }
+            },
+            limit: 10
+          }
+        })
+      });
+      if (itemRes.ok) {
+        const itemData = await itemRes.json();
+        const eligible = (itemData || [])
+          .filter(it => it && it.document && it.document.name)
+          .map(it => it.document)
+          .filter(d => {
+            if (d.fields?.es_lote_dividido?.booleanValue) return false;
+            const dOrd = d.fields?.orderId?.stringValue || '';
+            const dUnpaid = Boolean(d.fields?.sin_pagar?.booleanValue) || d.fields?.estado_pago?.stringValue === 'pendiente';
+            return dUnpaid || isTempOrderIdClient(dOrd);
+          });
+        if (eligible.length > 0) {
+          const picked = eligible[0];
+          actualDocUrl = `https://firestore.googleapis.com/v1/${picked.name}`;
+          targetDocId = picked.name.split('/').pop();
+          matchedVia = 'itemId';
+          getRes = {
+            ok: true,
+            status: 200,
+            json: async () => picked
+          };
+        }
+      }
+    } catch (itemErr) {
+      console.warn('[Smartbits] Error buscando orden previa por itemId:', itemErr);
     }
   }
 
@@ -900,6 +1026,8 @@ async function syncOrderToFirestore(order) {
     const existingDoc = await getRes.json();
     const existingTracking = existingDoc.fields?.tracking_usa?.stringValue;
     const isLoteDividido = Boolean(existingDoc.fields?.es_lote_dividido?.booleanValue);
+    const existingOrderId = String(existingDoc.fields?.orderId?.stringValue || '').trim();
+    const incomingOrderId = String(order.orderId || '').trim();
 
     const rawItemId = String(order.itemId || '').replace(/_u[0-9]+$/, '').trim();
     const rawOrderId = String(order.orderId || '').replace(/[\s-]/g, '').trim();
@@ -908,6 +1036,29 @@ async function syncOrderToFirestore(order) {
       ? ['fecha_compra', 'vendedor', 'foto_url', 'item_url', 'itemId', 'fecha_sincronizacion', 'shipping_status', 'tracking_usa_ultimo_estado']
       : ['titulo', 'precio', 'fecha_compra', 'vendedor', 'foto_url', 'item_url', 'itemId', 'fecha_sincronizacion', 'shipping_status', 'tracking_usa_ultimo_estado'];
     const fieldPaths = [...baseFields];
+
+    // Solo actualizar orderId si encontramos el doc viejo por itemId (impago/temporal) y viene un orderId real nuevo.
+    // Nunca revertir un orderId más nuevo cuando el match vino por orderIds_historicos.
+    if (
+      matchedVia === 'itemId' &&
+      !isLoteDividido &&
+      incomingOrderId &&
+      !isTempOrderIdClient(incomingOrderId) &&
+      incomingOrderId !== existingOrderId
+    ) {
+      fieldPaths.push('orderId');
+      if (existingOrderId) {
+        const prevHist = getArrayStringValues(existingDoc.fields?.orderIds_historicos);
+        const nextHist = Array.from(new Set([...prevHist, existingOrderId]));
+        fields.orderId_anterior = { stringValue: existingOrderId };
+        fields.orderIds_historicos = {
+          arrayValue: {
+            values: nextHist.map(v => ({ stringValue: v }))
+          }
+        };
+        fieldPaths.push('orderId_anterior', 'orderIds_historicos');
+      }
+    }
     const isCorruptedExisting = existingTracking && (
       existingTracking.startsWith('{') || 
       existingTracking.includes('EVENTFAMILY') ||

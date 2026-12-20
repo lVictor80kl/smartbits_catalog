@@ -278,6 +278,21 @@ export async function createDocument(env, collectionPath, data, explicitDocId = 
   return fromFirestoreDoc(await resp.json());
 }
 
+export async function deleteDocument(env, docPath) {
+  const { token, projectId } = await getGoogleAccessToken(env);
+  const cleanPath = String(docPath).replace(/^\/+/, '');
+  const resp = await fetch(`${baseDocumentsUrl(projectId)}/${cleanPath}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (resp.status === 404) return false;
+  if (!resp.ok) {
+    const txt = await resp.text().catch(() => '');
+    throw new Error(`Firestore DELETE ${cleanPath} falló (${resp.status}): ${txt.slice(0, 200)}`);
+  }
+  return true;
+}
+
 export async function runQuery(env, structuredQuery) {
   const { token, projectId } = await getGoogleAccessToken(env);
   const resp = await fetch(`${baseDocumentsUrl(projectId)}:runQuery`, {

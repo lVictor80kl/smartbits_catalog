@@ -6,6 +6,7 @@ import {
   getDocument,
   patchDocument,
   createDocument,
+  deleteDocument,
   runQuery,
   tsNow,
 } from './_firestoreRest.js';
@@ -32,8 +33,68 @@ function buildCompraDocId(orderId, itemId) {
   return `ebay_${safeKey}`;
 }
 
+function cleanNumericItemId(itemId) {
+  return String(itemId || '').replace(/_u[0-9]+$/, '').trim();
+}
+
+function isValidNumericItemId(itemId) {
+  return /^\d{8,16}$/.test(cleanNumericItemId(itemId));
+}
+
+function isTempOrderId(orderId) {
+  const c = String(orderId || '').replace(/^#/, '').trim().toLowerCase();
+  if (!c) return true;
+  return (
+    c.startsWith('item_') ||
+    c.startsWith('item-') ||
+    c.startsWith('ebay_') ||
+    c.startsWith('order_') ||
+    c.startsWith('order-') ||
+    c.startsWith('temp_') ||
+    c.length < 8
+  );
+}
+
+function isSameEbayAccount(doc, order) {
+  const docUser = String(doc?.cuenta_ebay_username || '').trim().toLowerCase();
+  const ordUser = String(order?.cuenta_ebay_username || '').trim().toLowerCase();
+  if (docUser && ordUser) return docUser === ordUser;
+  const docLabel = String(doc?.cuenta_ebay || '').trim().toLowerCase();
+  const ordLabel = String(order?.cuenta_ebay || '').trim().toLowerCase();
+  if (docLabel && ordLabel) return docLabel === ordLabel;
+  return true;
+}
+
+function isWithinDays(dateA, dateB, maxDays = 14) {
+  if (!dateA || !dateB) return true;
+  const msA = Date.parse(dateA);
+  const msB = Date.parse(dateB);
+  if (!Number.isFinite(msA) || !Number.isFinite(msB)) return true;
+  return Math.abs(msA - msB) <= maxDays * 86400 * 1000;
+}
+
+function mergeOrderHistory(existingList, ...candidates) {
+  const set = new Set(
+    (Array.isArray(existingList) ? existingList : [])
+      .map((x) => String(x || '').trim())
+      .filter(Boolean)
+  );
+  for (const c of candidates) {
+    const clean = String(c || '').trim();
+    if (clean) set.add(clean);
+  }
+  return Array.from(set);
+}
+
 /**
- * Busca una compra existente siguiendo las mismas reglas de deduplicación que la extensión Chrome.
+ * Busca una compra existente en `compras_ebay` usando solo queries de 1 campo
+ * (sin índices compuestos requeridos en Firestore):
+ *   1. docId exacto (`ebay_{orderId}_{itemId}`)
+ *   2. IDs legacy (`ebay_{orderId}`, `ebay_{orderId}_item_1`)
+ *   3. `orderId == order.orderId`
+ *   4. `orderLineItemId == order.orderLineItemId` (inmutable de impago -> pagado)
+ *   5. `orderIds_historicos ARRAY_CONTAINS order.orderId`
+ *   6. Fallback controlado por `itemId` para órdenes viejas sin pagar / ID temporal / stub de extensión
  */
 async function findExistingCompra(env, order) {
   const primaryId = buildCompraDocId(order.orderId, order.itemId);
@@ -61,9 +122,13 @@ async function findExistingCompra(env, order) {
     });
 
     if (byOrder.length > 0) {
-      const rawItem = String(order.itemId || '').replace(/_u[0-9]+$/, '').trim();
+      const rawItem = cleanNumericItemId(order.itemId);
+      const exactLine = order.orderLineItemId
+        ? byOrder.find((d) => d.orderLineItemId && d.orderLineItemId === order.orderLineItemId)
+        : null;
+      if (exactLine) return exactLine;
       const exact = rawItem
-        ? byOrder.find((d) => String(d.itemId || '').replace(/_u[0-9]+$/, '').trim() === rawItem)
+        ? byOrder.find((d) => cleanNumericItemId(d.itemId) === rawItem)
         : null;
       if (exact) return exact;
       if (byOrder.length === 1) return byOrder[0];
@@ -77,7 +142,216 @@ async function findExistingCompra(env, order) {
     }
   }
 
+  // 4. Match exacto por OrderLineItemID (no cambia al pagar en eBay)
+  if (order.orderLineItemId) {
+    const byLineItem = await runQuery(env, {
+      from: [{ collectionId: 'compras_ebay' }],
+      where: {
+        fieldFilter: {
+          field: { fieldPath: 'orderLineItemId' },
+          op: 'EQUAL',
+          value: { stringValue: String(order.orderLineItemId).trim() },
+        },
+      },
+      limit: 10,
+    });
+    const eligible = byLineItem.filter((d) => !d.es_lote_dividido);
+    if (eligible.length > 0) {
+      eligible.sort((a, b) => {
+        const score = (x) =>
+          (x.inventario_id || x.estado === 'en_inventario' ? 100 : 0) +
+          (x.tracking_usa ? 20 : 0) +
+          (!x.sin_pagar && !isTempOrderId(x.orderId) ? 10 : 0);
+        return score(b) - score(a);
+      });
+      return eligible[0];
+    }
+  }
+
+  // 5. Match por historial de orderIds (evita recrear una orden cuyo ID ya cambió antes)
+  if (order.orderId && !isTempOrderId(order.orderId)) {
+    const byHistory = await runQuery(env, {
+      from: [{ collectionId: 'compras_ebay' }],
+      where: {
+        fieldFilter: {
+          field: { fieldPath: 'orderIds_historicos' },
+          op: 'ARRAY_CONTAINS',
+          value: { stringValue: String(order.orderId).trim() },
+        },
+      },
+      limit: 5,
+    });
+    const rawItem = cleanNumericItemId(order.itemId);
+    const matchedHist = byHistory.find(
+      (d) => !d.es_lote_dividido && (!rawItem || cleanNumericItemId(d.itemId) === rawItem)
+    );
+    if (matchedHist) return matchedHist;
+  }
+
+  // 6. Fallback controlado por itemId para reconciliar una compra previa sin pagar o con ID temporal
+  const rawItem = cleanNumericItemId(order.itemId);
+  if (isValidNumericItemId(rawItem)) {
+    const byItem = await runQuery(env, {
+      from: [{ collectionId: 'compras_ebay' }],
+      where: {
+        fieldFilter: {
+          field: { fieldPath: 'itemId' },
+          op: 'EQUAL',
+          value: { stringValue: rawItem },
+        },
+      },
+      limit: 10,
+    });
+
+    const candidates = byItem.filter((d) => {
+      if (d.es_lote_dividido) return false;
+      if (!isSameEbayAccount(d, order)) return false;
+      // Si ambos tienen OrderLineItemID distinto, son 2 compras diferentes de la misma publicación
+      if (d.orderLineItemId && order.orderLineItemId && d.orderLineItemId !== order.orderLineItemId) {
+        return false;
+      }
+      const docIsUnpaid = Boolean(d.sin_pagar) || d.estado_pago === 'pendiente';
+      const docHasTempOrder = isTempOrderId(d.orderId);
+      const isLegacyExtStub =
+        !d.orderLineItemId &&
+        !d.tracking_usa &&
+        !d.inventario_id &&
+        d.origen_sync !== 'ebay_api' &&
+        d.estado !== 'en_inventario' &&
+        isWithinDays(d.fecha_compra, order.fecha_compra, 14);
+      return docIsUnpaid || docHasTempOrder || (!order.sin_pagar && isLegacyExtStub);
+    });
+
+    if (candidates.length > 0) {
+      candidates.sort((a, b) => {
+        const score = (x) =>
+          (x.inventario_id || x.estado === 'en_inventario' ? 100 : 0) +
+          (x.tracking_usa ? 20 : 0) +
+          (x.sin_pagar || x.estado_pago === 'pendiente' ? 10 : 0) +
+          (isTempOrderId(x.orderId) ? 5 : 0);
+        return score(b) - score(a);
+      });
+      return candidates[0];
+    }
+  }
+
   return null;
+}
+
+/**
+ * Fusiona y elimina duplicados viejos (sin pagar / ID temporal / mismo OrderLineItemID)
+ * que hayan quedado colados para la misma orden ya pagada.
+ * Usa únicamente queries de 1 campo para no requerir índices compuestos en Firestore.
+ */
+async function cleanupSupersededDuplicates(env, survivor, order) {
+  if (!survivor || !survivor.id || order.sin_pagar) return 0;
+
+  const rawItem = cleanNumericItemId(order.itemId || survivor.itemId);
+  const candidatesMap = new Map();
+
+  if (order.orderLineItemId) {
+    const byLine = await runQuery(env, {
+      from: [{ collectionId: 'compras_ebay' }],
+      where: {
+        fieldFilter: {
+          field: { fieldPath: 'orderLineItemId' },
+          op: 'EQUAL',
+          value: { stringValue: String(order.orderLineItemId).trim() },
+        },
+      },
+      limit: 10,
+    });
+    for (const d of byLine) {
+      if (d && d.id && d.id !== survivor.id) candidatesMap.set(d.id, d);
+    }
+  }
+
+  if (isValidNumericItemId(rawItem)) {
+    const byItem = await runQuery(env, {
+      from: [{ collectionId: 'compras_ebay' }],
+      where: {
+        fieldFilter: {
+          field: { fieldPath: 'itemId' },
+          op: 'EQUAL',
+          value: { stringValue: rawItem },
+        },
+      },
+      limit: 10,
+    });
+    for (const d of byItem) {
+      if (d && d.id && d.id !== survivor.id) candidatesMap.set(d.id, d);
+    }
+  }
+
+  if (candidatesMap.size === 0) return 0;
+
+  const survivorPatch = {};
+  let mergedHistory = mergeOrderHistory(survivor.orderIds_historicos);
+  let historyChanged = false;
+  let deletedCount = 0;
+
+  for (const dup of candidatesMap.values()) {
+    if (dup.es_lote_dividido) continue;
+    // Nunca borrar automáticamente si el duplicado ya tiene vínculo a inventario o taller
+    if (dup.inventario_id || dup.estado === 'en_inventario' || dup.en_taller) continue;
+    if (!isSameEbayAccount(dup, survivor)) continue;
+
+    const sameLineItem = Boolean(
+      order.orderLineItemId && dup.orderLineItemId && dup.orderLineItemId === order.orderLineItemId
+    );
+    const diffLineItem = Boolean(
+      order.orderLineItemId && dup.orderLineItemId && dup.orderLineItemId !== order.orderLineItemId
+    );
+    if (diffLineItem) continue;
+
+    const dupIsUnpaid = Boolean(dup.sin_pagar) || dup.estado_pago === 'pendiente';
+    const dupHasTempOrder = isTempOrderId(dup.orderId);
+
+    // Solo auto-borrar si es exactamente el mismo OrderLineItemID o si el viejo es claramente impago / ID temporal
+    if (!sameLineItem && !dupIsUnpaid && !dupHasTempOrder) continue;
+
+    // Preservar cualquier dato útil que le falte al sobreviviente antes de borrar el viejo
+    const dupCleanTrk = cleanTrackingNumber(dup.tracking_usa);
+    const survCleanTrk = cleanTrackingNumber(survivorPatch.tracking_usa ?? survivor.tracking_usa);
+    if (dupCleanTrk && !survCleanTrk) {
+      survivorPatch.tracking_usa = dupCleanTrk;
+      survivorPatch.courier_usa = dup.courier_usa || survivor.courier_usa || 'usps';
+    }
+    if (dup.tracking_id && !survivor.tracking_id && !survivorPatch.tracking_id) {
+      survivorPatch.tracking_id = dup.tracking_id;
+    }
+    if (dup.foto_url && !survivor.foto_url && !survivorPatch.foto_url) {
+      survivorPatch.foto_url = dup.foto_url;
+    }
+    if (dup.cuenta_ebay && !survivor.cuenta_ebay && !survivorPatch.cuenta_ebay) {
+      survivorPatch.cuenta_ebay = dup.cuenta_ebay;
+      survivorPatch.cuenta_ebay_username = dup.cuenta_ebay_username || '';
+    }
+
+    const oldOrd = String(dup.orderId || '').trim();
+    if (oldOrd && oldOrd !== String(survivor.orderId || '').trim()) {
+      const nextHist = mergeOrderHistory(mergedHistory, oldOrd);
+      if (nextHist.length !== mergedHistory.length) {
+        mergedHistory = nextHist;
+        historyChanged = true;
+      }
+    }
+
+    const deleted = await deleteDocument(env, `compras_ebay/${dup.id}`);
+    if (deleted) {
+      deletedCount++;
+    }
+  }
+
+  if (historyChanged) {
+    survivorPatch.orderIds_historicos = mergedHistory;
+  }
+  if (Object.keys(survivorPatch).length > 0) {
+    survivorPatch.fecha_actualizacion = tsNow();
+    await patchDocument(env, `compras_ebay/${survivor.id}`, survivorPatch);
+  }
+
+  return deletedCount;
 }
 
 /**
@@ -157,6 +431,7 @@ async function syncEbayAccounts(env, config, { days = DEFAULT_INITIAL_LOOKBACK_D
     ordenesLeidas: 0,
     comprasCreadas: 0,
     comprasActualizadas: 0,
+    duplicadosEliminados: 0,
     trackingsCreados: 0,
     errores: [],
     eventos: [],
@@ -211,38 +486,51 @@ async function syncEbayAccounts(env, config, { days = DEFAULT_INITIAL_LOOKBACK_D
             ? await fetchEbayItemPhotoUrl(accessToken, order.itemId)
             : '';
 
-          await createDocument(
-            env,
-            'compras_ebay',
-            {
-              orderId: order.orderId,
-              itemId: order.itemId,
-              titulo: order.titulo,
-              precio: order.precio,
-              fecha_compra: order.fecha_compra,
-              vendedor: order.vendedor,
-              foto_url: fotoUrl,
-              item_url: order.item_url,
-              tracking_usa: order.tracking_usa,
-              courier_usa: order.courier_usa,
-              shipping_status: order.shipping_status,
-              tracking_usa_ultimo_estado: order.tracking_usa_ultimo_estado,
-              isDelivered: Boolean(order.isDelivered),
-              tracking_usa_entregado: Boolean(order.isDelivered),
-              sin_pagar: Boolean(order.sin_pagar),
-              estado_pago: order.estado_pago || (order.sin_pagar ? 'pendiente' : 'pagado'),
-              tracking_id: trackingId || '',
-              cuenta_ebay: order.cuenta_ebay,
-              cuenta_ebay_username: order.cuenta_ebay_username,
-              estado: 'pendiente',
-              origen_sync: 'ebay_api',
-              fecha_sincronizacion: tsNow(),
-              fecha_actualizacion: tsNow(),
-            },
-            docId
-          );
+          const newDocData = {
+            orderId: order.orderId,
+            orderLineItemId: order.orderLineItemId || '',
+            transactionId: order.transactionId || '',
+            itemId: order.itemId,
+            titulo: order.titulo,
+            precio: order.precio,
+            fecha_compra: order.fecha_compra,
+            vendedor: order.vendedor,
+            foto_url: fotoUrl,
+            item_url: order.item_url,
+            tracking_usa: order.tracking_usa,
+            courier_usa: order.courier_usa,
+            shipping_status: order.shipping_status,
+            tracking_usa_ultimo_estado: order.tracking_usa_ultimo_estado,
+            isDelivered: Boolean(order.isDelivered),
+            tracking_usa_entregado: Boolean(order.isDelivered),
+            sin_pagar: Boolean(order.sin_pagar),
+            estado_pago: order.estado_pago || (order.sin_pagar ? 'pendiente' : 'pagado'),
+            tracking_id: trackingId || '',
+            cuenta_ebay: order.cuenta_ebay,
+            cuenta_ebay_username: order.cuenta_ebay_username,
+            estado: 'pendiente',
+            origen_sync: 'ebay_api',
+            fecha_sincronizacion: tsNow(),
+            fecha_actualizacion: tsNow(),
+          };
+          await createDocument(env, 'compras_ebay', newDocData, docId);
 
           summary.comprasCreadas++;
+          if (!order.sin_pagar && Date.now() < deadlineMs - 1000) {
+            try {
+              const delCount = await cleanupSupersededDuplicates(
+                env,
+                { id: docId, ...newDocData },
+                order
+              );
+              summary.duplicadosEliminados += delCount;
+            } catch (dupErr) {
+              summary.errores.push({
+                cuenta: account.username,
+                error: `Limpieza duplicados (${order.orderId}): ${dupErr.message}`,
+              });
+            }
+          }
           if (trkCreated) {
             summary.trackingsCreados++;
             summary.eventos.push({
@@ -261,6 +549,36 @@ async function syncEbayAccounts(env, config, { days = DEFAULT_INITIAL_LOOKBACK_D
 
         // Diff-only update: solo escribir si cambió algo relevante
         const patch = {};
+        const oldOrderId = String(existing.orderId || '').trim();
+        const newOrderId = String(order.orderId || '').trim();
+        const orderIdChanged = Boolean(newOrderId && newOrderId !== oldOrderId);
+        const nuevoSinPagar = Boolean(order.sin_pagar);
+        const transitionedToPaid = Boolean(existing.sin_pagar) && !nuevoSinPagar;
+
+        // Si eBay cambió el orderId al pagar (o era placeholder temporal), actualizar in-place y guardar historial
+        if (orderIdChanged && !existing.es_lote_dividido) {
+          patch.orderId = newOrderId;
+          if (oldOrderId) {
+            patch.orderId_anterior = oldOrderId;
+            patch.orderIds_historicos = mergeOrderHistory(existing.orderIds_historicos, oldOrderId);
+          }
+        }
+        if (order.orderLineItemId && order.orderLineItemId !== existing.orderLineItemId) {
+          patch.orderLineItemId = order.orderLineItemId;
+        }
+        if (order.transactionId && order.transactionId !== existing.transactionId) {
+          patch.transactionId = order.transactionId;
+        }
+        // Actualizar precio final si cambió al pagar (tax/envío) o si se actualizó la orden (excepto lotes divididos)
+        if (
+          !existing.es_lote_dividido &&
+          (orderIdChanged || transitionedToPaid) &&
+          Number(order.precio) > 0 &&
+          Math.abs(Number(order.precio) - Number(existing.precio || 0)) >= 0.01
+        ) {
+          patch.precio = Number(order.precio);
+        }
+
         const hadTracking = Boolean(cleanTrackingNumber(existing.tracking_usa));
         const newCleanUsa = cleanTrackingNumber(order.tracking_usa);
 
@@ -282,7 +600,6 @@ async function syncEbayAccounts(env, config, { days = DEFAULT_INITIAL_LOOKBACK_D
           patch.cuenta_ebay = order.cuenta_ebay;
           patch.cuenta_ebay_username = order.cuenta_ebay_username;
         }
-        const nuevoSinPagar = Boolean(order.sin_pagar);
         if (Boolean(existing.sin_pagar) !== nuevoSinPagar) {
           patch.sin_pagar = nuevoSinPagar;
           patch.estado_pago = nuevoSinPagar ? 'pendiente' : 'pagado';
@@ -320,6 +637,37 @@ async function syncEbayAccounts(env, config, { days = DEFAULT_INITIAL_LOOKBACK_D
           patch.fecha_actualizacion = tsNow();
           await patchDocument(env, `compras_ebay/${existing.id}`, patch);
           summary.comprasActualizadas++;
+
+          // Si el orderId cambió y la compra ya estaba vinculada a inventario, propagar el nuevo order_id
+          if (patch.orderId && existing.inventario_id) {
+            try {
+              const invCol = existing.tipo_inventario === 'componente' ? 'componentes' : 'laptops';
+              await patchDocument(env, `${invCol}/${existing.inventario_id}`, {
+                order_id: patch.orderId,
+              });
+            } catch (_) {}
+          }
+        }
+
+        // Auto-limpiar duplicados viejos cuando la orden cambió de ID, pasó a pagada o en forceFull
+        if (
+          !nuevoSinPagar &&
+          (orderIdChanged || transitionedToPaid || forceFull) &&
+          Date.now() < deadlineMs - 1000
+        ) {
+          try {
+            const delCount = await cleanupSupersededDuplicates(
+              env,
+              { ...existing, ...patch, id: existing.id },
+              order
+            );
+            summary.duplicadosEliminados += delCount;
+          } catch (dupErr) {
+            summary.errores.push({
+              cuenta: account.username,
+              error: `Limpieza duplicados (${order.orderId}): ${dupErr.message}`,
+            });
+          }
         }
       }
 
@@ -651,6 +999,7 @@ export async function runUnifiedSync({
           ordenesLeidas: ebaySummary.ordenesLeidas,
           comprasCreadas: ebaySummary.comprasCreadas,
           comprasActualizadas: ebaySummary.comprasActualizadas,
+          duplicadosEliminados: ebaySummary.duplicadosEliminados,
           trackingsCreados: ebaySummary.trackingsCreados,
           errores: ebaySummary.errores,
         }
@@ -678,6 +1027,7 @@ export async function runUnifiedSync({
     durationMs,
     comprasCreadas: ebaySummary?.comprasCreadas || 0,
     comprasActualizadas: ebaySummary?.comprasActualizadas || 0,
+    duplicadosEliminados: ebaySummary?.duplicadosEliminados || 0,
     paquetesActualizados: couriersSummary?.paquetesActualizados || 0,
     eventosCount: eventos.length,
   };

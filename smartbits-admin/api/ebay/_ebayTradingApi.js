@@ -221,12 +221,19 @@ export function parseGetOrdersXml(xml, accountMeta = {}) {
       }
 
       const cleanItemId = String(itemId).replace(/_u[0-9]+$/, '').trim();
+      const transactionId = getTagValue(txXml, 'TransactionID').trim();
+      const rawLineItemId = getTagValue(txXml, 'OrderLineItemID').trim();
+      const orderLineItemId =
+        rawLineItemId ||
+        (/^\d{8,16}$/.test(cleanItemId) && transactionId ? `${cleanItemId}-${transactionId}` : '');
       const itemUrl = /^\d{9,16}$/.test(cleanItemId)
         ? `https://www.ebay.com/itm/${cleanItemId}`
         : '';
 
       parsedItems.push({
         orderId,
+        orderLineItemId,
+        transactionId,
         itemId: cleanItemId,
         titulo,
         precio,
