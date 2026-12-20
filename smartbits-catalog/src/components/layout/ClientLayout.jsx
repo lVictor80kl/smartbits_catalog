@@ -14,6 +14,14 @@ function InstagramIcon({ className = 'w-4 h-4' }) {
   );
 }
 
+function WhatsAppIcon({ className = 'w-4 h-4' }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden="true">
+      <path d="M12.04 2a9.94 9.94 0 0 0-8.49 15.14L2 22l5-1.51A9.95 9.95 0 1 0 12.04 2Zm0 18.17a8.18 8.18 0 0 1-4.17-1.14l-.3-.18-2.97.9.9-2.89-.2-.3a8.21 8.21 0 1 1 6.74 3.61Zm4.5-6.15c-.25-.12-1.46-.72-1.69-.8s-.39-.12-.56.12-.64.8-.79.96-.29.18-.54.06a6.77 6.77 0 0 1-2-1.23 7.5 7.5 0 0 1-1.38-1.72c-.14-.24 0-.37.1-.5s.25-.29.37-.43a1.7 1.7 0 0 0 .25-.42.46.46 0 0 0 0-.43c-.06-.12-.56-1.35-.77-1.85s-.41-.42-.56-.43h-.47a.91.91 0 0 0-.66.31 2.77 2.77 0 0 0-.86 2.06 4.82 4.82 0 0 0 1 2.55 11 11 0 0 0 4.21 3.72 14.3 14.3 0 0 0 1.4.52 3.38 3.38 0 0 0 1.55.1 2.54 2.54 0 0 0 1.66-1.17 2.06 2.06 0 0 0 .14-1.17c-.06-.1-.23-.16-.48-.28Z" />
+    </svg>
+  );
+}
+
 export default function ClientLayout() {
   const location = useLocation();
   const { isDark, toggleTheme } = useTheme();
@@ -110,11 +118,7 @@ export default function ClientLayout() {
               className="h-9 px-2.5 sm:px-3.5 rounded-[12px] bg-[#5CE1E6] hover:bg-[#49d3d8] text-[#0B1013] font-heading font-black text-[11px] sm:text-xs flex items-center gap-1.5 transition-colors whitespace-nowrap"
               aria-label="WhatsApp Smartbits"
             >
-              <img
-                src="/whatsapp.png"
-                alt=""
-                className="w-4 h-4 object-contain shrink-0"
-              />
+              <WhatsAppIcon className="w-4 h-4 shrink-0" />
               <span className="hidden sm:inline">WhatsApp</span>
               <ArrowRight className="w-3.5 h-3.5 hidden sm:inline" />
             </a>
@@ -172,7 +176,7 @@ export default function ClientLayout() {
               rel="noopener noreferrer"
               className="hover:text-[#0B8B91] dark:hover:text-[#5CE1E6] transition-colors flex items-center gap-1.5"
             >
-              <img src="/whatsapp.png" alt="WhatsApp" className="w-4 h-4 object-contain" />
+              <WhatsAppIcon className="w-4 h-4 shrink-0" />
               WhatsApp
             </a>
           </div>
