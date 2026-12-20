@@ -85,6 +85,19 @@ export default function Catalog() {
     [laptops]
   );
 
+  const totalHistoricoCount = useMemo(
+    () => laptops.filter((l) => !l.borrador).length,
+    [laptops]
+  );
+
+  const vendidosCount = useMemo(
+    () =>
+      laptops.filter(
+        (l) => !l.borrador && (l.disponibilidad || '').toLowerCase() === 'no disponible'
+      ).length,
+    [laptops]
+  );
+
   const disponiblesCount = useMemo(
     () =>
       publicLaptops.filter(
@@ -311,10 +324,15 @@ export default function Catalog() {
               className="rounded-[24px] bg-[#5CE1E6] p-5 sm:p-6 flex flex-col justify-center"
             >
               <p className="font-heading font-black text-[22px] sm:text-[32px] text-[#0B1013] leading-none tracking-[-0.03em]">
-                {disponiblesCount} EQUIPOS
+                {vendidosCount > 0 ? `+${vendidosCount} EQUIPOS` : `${totalHistoricoCount} EQUIPOS`}
+                {vendidosCount > 0 && (
+                  <span className="block sm:inline sm:ml-2 text-[13px] sm:text-[15px] font-bold uppercase tracking-wide text-[#0F172A]">
+                    vendidos
+                  </span>
+                )}
               </p>
-              <p className="mt-1.5 text-[11px] sm:text-xs font-semibold text-[#0F172A]">
-                Disponibles hoy
+              <p className="mt-1.5 text-[11px] sm:text-xs font-heading font-black uppercase tracking-wide text-[#0F172A]">
+                {disponiblesCount} {disponiblesCount === 1 ? 'DISPONIBLE HOY' : 'DISPONIBLES HOY'}
               </p>
             </motion.div>
           </div>
