@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect, lazy, Suspense } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { PackageSearch, Activity, ShieldCheck, Check } from 'lucide-react';
+import { PackageSearch, Activity, ShieldCheck } from 'lucide-react';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
 import LaptopCard from '../components/LaptopCard';
@@ -286,7 +286,7 @@ export default function Catalog() {
             </p>
           </motion.div>
 
-          {/* Bloques de impacto 5 cols con animación Flip (Opción 2: Mini-Bento sólido con jerarquía) */}
+          {/* Bloques de impacto 5 cols con animación Flip (Opción 3: Marca de agua con icono gigante) */}
           <div className="lg:col-span-5 grid grid-cols-2 lg:grid-cols-1 gap-3 sm:gap-4">
             <HeroFlipCard
               entryDelay={0.08}
@@ -306,23 +306,21 @@ export default function Catalog() {
                 </>
               }
               back={
-                <div className="w-full h-full p-4 sm:p-5 flex flex-col justify-between gap-2">
-                  <div className="inline-flex self-start items-center gap-1.5 px-2.5 py-1 rounded-[10px] bg-[#0B1013] text-[#F8FAFC]">
+                <div className="relative w-full h-full p-4 sm:p-5 flex flex-col justify-between gap-2 overflow-hidden">
+                  <Activity
+                    aria-hidden="true"
+                    strokeWidth={1.6}
+                    className="pointer-events-none absolute -bottom-4 -right-4 w-24 h-24 sm:w-28 sm:h-28 text-[#0B1013]/20"
+                  />
+                  <div className="relative z-10 inline-flex self-start items-center gap-1.5 px-2.5 py-1 rounded-[10px] bg-[#0B1013] text-[#F8FAFC]">
                     <Activity className="w-3.5 h-3.5 shrink-0 text-[#FECDD3]" />
                     <span className="text-[9.5px] sm:text-[10.5px] font-heading font-black uppercase tracking-[0.12em]">
                       En vivo
                     </span>
                   </div>
-                  <div className="space-y-1">
-                    <p className="flex items-start gap-1.5 text-[10.5px] sm:text-xs font-bold leading-tight text-[#F8FAFC]">
-                      <Check className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#FECDD3]" />
-                      <span>Programas de diagnóstico</span>
-                    </p>
-                    <p className="flex items-start gap-1.5 text-[10.5px] sm:text-xs font-bold leading-tight text-[#F8FAFC]">
-                      <Check className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#FECDD3]" />
-                      <span>Pruebas técnicas al entregar</span>
-                    </p>
-                  </div>
+                  <p className="relative z-10 text-[11px] sm:text-[13px] font-bold leading-snug text-[#F8FAFC] pr-6">
+                    Se ejecutan programas de diagnóstico y pruebas técnicas en el momento de la entrega
+                  </p>
                 </div>
               }
             />
@@ -348,14 +346,19 @@ export default function Catalog() {
                 </>
               }
               back={
-                <div className="w-full h-full p-4 sm:p-5 flex flex-col justify-between gap-2">
-                  <div className="inline-flex self-start items-center gap-1.5 px-2.5 py-1 rounded-[10px] bg-[#0B1013] text-[#5CE1E6]">
+                <div className="relative w-full h-full p-4 sm:p-5 flex flex-col justify-between gap-2 overflow-hidden">
+                  <ShieldCheck
+                    aria-hidden="true"
+                    strokeWidth={1.6}
+                    className="pointer-events-none absolute -bottom-4 -right-4 w-24 h-24 sm:w-28 sm:h-28 text-[#0B1013]/15"
+                  />
+                  <div className="relative z-10 inline-flex self-start items-center gap-1.5 px-2.5 py-1 rounded-[10px] bg-[#0B1013] text-[#5CE1E6]">
                     <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
                     <span className="text-[9.5px] sm:text-[10.5px] font-heading font-black uppercase tracking-[0.12em]">
                       Garantía
                     </span>
                   </div>
-                  <p className="text-[10.5px] sm:text-xs font-bold leading-snug text-[#0B1013]">
+                  <p className="relative z-10 text-[11px] sm:text-[13px] font-bold leading-snug text-[#0B1013] pr-6">
                     Clientes satisfechos, ningún caso de garantía, todas en perfecto estado
                   </p>
                 </div>
