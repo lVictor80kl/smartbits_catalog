@@ -1,119 +1,169 @@
-﻿@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap');
-@import url('https://fonts.googleapis.com/css2?family=Contrail+One&display=swap');
-@import "tailwindcss";
+﻿@import "tailwindcss";
 
 @variant dark (&:where(.dark, .dark *));
 
 @theme {
+  --font-heading: "Montserrat", system-ui, -apple-system, sans-serif;
+  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
+
+  /* Paleta ACTIVO - Smartbits Bento */
+  --color-sb-dark: #0B1013;
+  --color-sb-surface: #121A20;
+  --color-sb-elevated: #141E24;
+  --color-sb-light: #E8F3F6;
+  --color-sb-brand: #5CE1E6;
+  --color-sb-brand-deep: #0B8B91;
+  --color-sb-contrast: #DB162F;
+  --color-sb-text: #F8FAFC;
+  --color-sb-muted: #94A3B8;
+
+  /* Compatibilidad con clases legacy */
   --color-brand-50: #f8fafc;
   --color-brand-100: #f1f5f9;
   --color-brand-200: #e2e8f0;
   --color-brand-300: #cbd5e1;
   --color-brand-400: #94a3b8;
   --color-brand-500: #64748b;
-  --color-brand-600: #3b82f6;
-  /* Electric Blue Accent */
-  --color-brand-700: #1d4ed8;
-  --color-brand-800: #1e293b;
-  /* Midnight Primary */
-  --color-brand-900: #0f172a;
-  --color-brand-950: #020617;
-  /* Deepest Dark */
-  --font-sans: "Inter", sans-serif;
-  /* logo colour */
-  --logo-colour: #5ce1e6;
+  --color-brand-600: #0B8B91;
+  --color-brand-700: #0f766e;
+  --color-brand-800: #141E24;
+  --color-brand-900: #121A20;
+  --color-brand-950: #0B1013;
+}
 
+/* Tokens semánticos dinámicos: Dark Bento por defecto, Light Mode manual */
+:root {
+  --sb-bg: #E8F3F6;
+  --sb-surface: #FFFFFF;
+  --sb-surface-alt: #F4F9FB;
+  --sb-stage: #E8F3F6;
+  --sb-brand: #5CE1E6;
+  --sb-brand-ink: #0B8B91;
+  --sb-contrast: #DB162F;
+  --sb-text: #0B1013;
+  --sb-text-muted: #475569;
+  --sb-border: rgba(11, 16, 19, 0.14);
+  --sb-border-subtle: rgba(11, 16, 19, 0.22);
+  --sb-divider: rgba(11, 16, 19, 0.12);
+}
+
+html.dark {
+  --sb-bg: #0B1013;
+  --sb-surface: #121A20;
+  --sb-surface-alt: #141E24;
+  --sb-stage: #E8F3F6;
+  --sb-brand: #5CE1E6;
+  --sb-brand-ink: #5CE1E6;
+  --sb-contrast: #DB162F;
+  --sb-text: #F8FAFC;
+  --sb-text-muted: #94A3B8;
+  --sb-border: rgba(255, 255, 255, 0.12);
+  --sb-border-subtle: rgba(248, 250, 252, 0.24);
+  --sb-divider: rgba(255, 255, 255, 0.12);
 }
 
 @layer base {
+  html {
+    scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
+  }
+
   body {
-    @apply bg-brand-50 dark:bg-brand-950 text-gray-900 dark:text-gray-100 font-sans antialiased transition-colors duration-500;
+    background-color: var(--sb-bg);
+    color: var(--sb-text);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: clip;
+    transition: background-color 220ms ease, color 220ms ease;
+  }
+
+  h1, h2, h3, h4, .font-heading {
+    font-family: var(--font-heading);
   }
 }
 
-@keyframes welcome-entrance {
-  0% {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-
-  100% {
-    opacity: 1;
-    transform: translateY(0);
-  }
+/* Utilidades Bento planas (sin glows ni glassmorphism) */
+.bento-card {
+  background-color: var(--sb-surface);
+  border: 1.5px solid var(--sb-border-subtle);
+  border-radius: 28px;
 }
 
-.animate-welcome {
-  animation: welcome-entrance 0.8s ease-out forwards;
+.bento-card-dark {
+  background-color: var(--sb-bg);
+  border: 1.5px solid var(--sb-border-subtle);
+  border-radius: 28px;
 }
 
-@keyframes stagger-fade-in {
-  0% {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-
-  100% {
-    opacity: 1;
-    transform: translateY(0);
-  }
+.bento-card-brand-outline {
+  background-color: var(--sb-surface);
+  border: 1.5px solid var(--sb-brand);
+  border-radius: 28px;
 }
 
-.stagger-word {
-  display: inline-block;
-  opacity: 0;
-  animation: stagger-fade-in 0.5s ease-out forwards;
-  animation-delay: calc(var(--word-index) * 80ms);
-  margin-right: 0.3em;
+.bento-banner {
+  border-radius: 24px;
 }
 
-.stagger-word:last-child {
-  margin-right: 0;
+.bento-stage {
+  background-color: #E8F3F6;
+  border-radius: 20px;
 }
 
-.premium-shadow {
-  @apply shadow-sm border border-gray-100 dark:border-gray-800;
+/* Skeleton flat shimmer sin glow */
+@keyframes bento-pulse {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 0.9; }
 }
 
-/* Scrollbar Personalizado */
+.bento-skeleton {
+  animation: bento-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes loader-bar {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(220%); }
+}
+
+.animate-loader-bar {
+  animation: loader-bar 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+/* Scrollbar limpio y plano */
+.scrollbar-none {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
 .custom-scrollbar::-webkit-scrollbar {
-  width: 8px;
+  width: 7px;
+  height: 7px;
 }
 
 .custom-scrollbar::-webkit-scrollbar-track {
-  background: var(--color-brand-50);
-}
-
-.dark .custom-scrollbar::-webkit-scrollbar-track {
-  background: var(--color-brand-950);
+  background: var(--sb-bg);
 }
 
 .custom-scrollbar::-webkit-scrollbar-thumb {
-  background: var(--color-brand-300);
-  border-radius: 10px;
-  border: 2px solid var(--color-brand-50);
-}
-
-.dark .custom-scrollbar::-webkit-scrollbar-thumb {
-  background: var(--color-brand-700);
-  border-color: var(--color-brand-950);
+  background: rgba(148, 163, 184, 0.45);
+  border-radius: 9999px;
 }
 
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: var(--color-brand-400);
+  background: var(--sb-brand);
 }
 
-.dark .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: var(--color-brand-600);
+.pb-safe {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
 }
 
-.contrail-one-regular {
-  font-family: "Contrail One", sans-serif !important;
-  /* El !important ayuda a romper cualquier otra fuente heredada */
-  font-weight: 400;
-  font-style: normal;
-}
-
-.main-color {
-  color: var(--logo-colour);
+@media (prefers-reduced-motion: reduce) {
+  .bento-skeleton,
+  .animate-loader-bar {
+    animation: none;
+  }
 }

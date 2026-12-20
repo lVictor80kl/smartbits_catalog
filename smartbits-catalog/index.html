@@ -1,18 +1,39 @@
 <!doctype html>
-<html lang="en">
+<html lang="es" class="dark">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/png" href="/logo-min.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="Smartbits — Compra inteligente. Laptops y componentes con garantía, precios en USD y atención por WhatsApp." />
+    <meta name="theme-color" content="#0B1013" />
+    <meta name="description" content="Smartbits — Catálogo inteligente de laptops y componentes certificados con +20 pruebas de laboratorio, precios en USD y atención directa por WhatsApp." />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Smartbits" />
-    <meta property="og:title" content="Smartbits | Compra Inteligente" />
-    <meta property="og:description" content="Catálogo de laptops y componentes. Compra inteligente, compra en Smartbits." />
+    <meta property="og:title" content="Smartbits | Catálogo Inteligente" />
+    <meta property="og:description" content="Laptops ideales para ti. +20 pruebas de laboratorio, garantía directa y precios en USD." />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Smartbits | Compra Inteligente" />
-    <meta name="twitter:description" content="Catálogo de laptops y componentes. Compra inteligente, compra en Smartbits." />
-    <title>Smartbits | Compra Inteligente</title>
+    <meta name="twitter:title" content="Smartbits | Catálogo Inteligente" />
+    <meta name="twitter:description" content="Laptops ideales para ti. +20 pruebas de laboratorio, garantía directa y precios en USD." />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@600;700;800;900&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      try {
+        var saved = localStorage.getItem('smartbits-theme');
+        if (saved === 'light') {
+          document.documentElement.classList.remove('dark');
+          document.documentElement.style.colorScheme = 'light';
+          var m = document.querySelector('meta[name="theme-color"]');
+          if (m) m.setAttribute('content', '#E8F3F6');
+        } else {
+          document.documentElement.classList.add('dark');
+          document.documentElement.style.colorScheme = 'dark';
+        }
+      } catch (e) {}
+    </script>
+    <title>Smartbits | Catálogo Inteligente</title>
   </head>
   <body>
     <div id="root"></div>
