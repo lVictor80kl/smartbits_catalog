@@ -200,7 +200,7 @@ export default function LaptopModal({ laptop, isOpen, onClose }) {
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6">
                 {/* Columna Izquierda: Galería + Estado Estético (Desktop) */}
                 <div className="lg:col-span-6 flex flex-col gap-4">
-                  <div className="group relative aspect-[4/3] w-full rounded-[24px] bg-[#E8F3F6] overflow-hidden p-4">
+                  <div className="group relative aspect-[4/3] w-full rounded-[24px] bg-[#E8F3F6] overflow-hidden">
                     {/* Badges sobre la foto */}
                     <div className="absolute top-3.5 left-3.5 right-3.5 z-20 flex items-center justify-between gap-2 pointer-events-none">
                       <div className="flex items-center gap-1.5">
@@ -244,7 +244,8 @@ export default function LaptopModal({ laptop, isOpen, onClose }) {
                       showArrowsOnHover={false}
                       showDots={images.length > 1}
                       cloudinarySize="full"
-                      imageClassName="p-2 pt-8"
+                      fit="cover"
+                      imageClassName=""
                     />
                   </div>
 
@@ -283,7 +284,6 @@ export default function LaptopModal({ laptop, isOpen, onClose }) {
                     <AestheticStrip
                       pScreen={pScreen}
                       pBody={pBody}
-                      bateria={laptop.bateria}
                       showBars={showBars}
                     />
                   </div>
@@ -333,7 +333,6 @@ export default function LaptopModal({ laptop, isOpen, onClose }) {
                     <AestheticStrip
                       pScreen={pScreen}
                       pBody={pBody}
-                      bateria={laptop.bateria}
                       showBars={showBars}
                     />
                   </div>
@@ -360,7 +359,7 @@ export default function LaptopModal({ laptop, isOpen, onClose }) {
                       <p className="font-heading font-black text-xs sm:text-[13px] leading-snug">
                         {laptop.ram || '—'}
                       </p>
-                      <p className="text-[11px] font-semibold text-[#334155] leading-snug">
+                      <p className="font-heading font-black text-xs sm:text-[13px] leading-snug">
                         {laptop.almacenamiento || '—'}
                       </p>
                     </div>
@@ -374,7 +373,7 @@ export default function LaptopModal({ laptop, isOpen, onClose }) {
                       <p className="text-xs font-bold text-[#F8FAFC] leading-snug">
                         {screenText || '—'}
                       </p>
-                      <p className="text-[11px] font-medium text-[#94A3B8] leading-snug">
+                      <p className="text-xs font-bold text-[#F8FAFC] leading-snug">
                         {laptop.gpu || '—'}
                       </p>
                     </div>
@@ -390,26 +389,26 @@ export default function LaptopModal({ laptop, isOpen, onClose }) {
                       </p>
                       <p className="text-[11px] font-semibold text-[#5CE1E6] flex items-center gap-1 leading-snug">
                         <BatteryCharging className="w-3.5 h-3.5 shrink-0" />
-                        <span>{laptop.bateria || 'Verificada'}</span>
+                        <span>Batería: {laptop.bateria || 'Verificada'}</span>
                       </p>
                     </div>
                   </div>
 
-                  {/* Tarjeta dedicada EXTRAS (parseo por salto de línea \n) */}
+                  {/* Tarjeta dedicada EXTRAS (texto limpio dentro de la tarjeta principal) */}
                   {extrasItems.length > 0 && (
-                    <div className="rounded-[18px] bg-[#141E24] border border-[#5CE1E6]/40 p-4 space-y-2.5">
+                    <div className="rounded-[18px] bg-[#141E24] border border-[#5CE1E6]/40 p-3.5 flex flex-col gap-1.5">
                       <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-[#5CE1E6]">
                         <Sparkles className="w-3.5 h-3.5" />
                         <span>Extras</span>
                       </div>
-                      <div className="flex flex-wrap gap-2">
+                      <div className="flex flex-col gap-1">
                         {extrasItems.map((item, idx) => (
-                          <span
+                          <p
                             key={idx}
-                            className="px-3 py-1.5 rounded-[10px] bg-[#0B1013] border border-[#5CE1E6]/35 text-[11px] font-semibold text-[#F8FAFC]"
+                            className="text-xs font-bold text-[#F8FAFC] leading-snug"
                           >
                             {item}
-                          </span>
+                          </p>
                         ))}
                       </div>
                     </div>
@@ -424,7 +423,7 @@ export default function LaptopModal({ laptop, isOpen, onClose }) {
                       className="w-full h-13 py-3.5 px-5 rounded-[16px] bg-[#5CE1E6] hover:bg-[#49d3d8] text-[#0B1013] font-heading font-black text-xs sm:text-sm uppercase tracking-wide flex items-center justify-center gap-2.5 transition-colors"
                     >
                       <WhatsAppIcon className="w-5 h-5 shrink-0" />
-                      <span>ESCRIBIR AL WHATSAPP</span>
+                      <span>CONSULTAR AL WHATSAPP</span>
                       <ArrowRight className="w-4 h-4" />
                     </a>
                   </div>
@@ -458,7 +457,7 @@ export default function LaptopModal({ laptop, isOpen, onClose }) {
  * Franja abierta de Estado Estético (sin tarjeta contenedora y sin cálculo de grado).
  * Conserva la nomenclatura directa por puntos X/10 y barras animadas.
  */
-function AestheticStrip({ pScreen, pBody, bateria, showBars }) {
+function AestheticStrip({ pScreen, pBody, showBars }) {
   const safeScreen = Math.min(10, Math.max(0, Number.isFinite(pScreen) ? pScreen : 10));
   const safeBody = Math.min(10, Math.max(0, Number.isFinite(pBody) ? pBody : 10));
 
@@ -468,12 +467,6 @@ function AestheticStrip({ pScreen, pBody, bateria, showBars }) {
         <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#94A3B8]">
           Estado estético
         </p>
-        {bateria && (
-          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#5CE1E6]">
-            <BatteryCharging className="w-3.5 h-3.5" />
-            Batería: {bateria}
-          </span>
-        )}
       </div>
 
       <div className="grid grid-cols-2 gap-4">
