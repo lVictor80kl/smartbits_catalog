@@ -5,7 +5,15 @@ import MomentumGallery from './MomentumGallery';
 import { SPRING_FILTER, CARD_HOVER } from '../utils/motion';
 
 function shortCpu(cpu = '') {
-  return cpu.split(' ').slice(0, 3).join(' ');
+  const cleaned = cpu
+    .replace(/\s*\d+([.,]\d+)?\s*GHz.*$/i, '') // quita velocidad ej. "4.20 GHz"
+    .replace(/\b(processor|cpu)\b/gi, '')
+    .replace(/^Intel(?:\(R\))?\s+Core(?:\(TM\))?\s+(?=i[3579]\b)/i, '') // "Intel Core i5-1135G7" -> "i5-1135G7"
+    .replace(/^Intel(?:\(R\))?\s+/i, '') // "Intel Core Ultra 5 125H" -> "Core Ultra 5 125H"
+    .replace(/^AMD\s+/i, '') // "AMD Ryzen 5 5500U" -> "Ryzen 5 5500U"
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleaned || cpu.trim();
 }
 
 function shortRam(ram = '') {
@@ -130,32 +138,32 @@ export default function LaptopCard({
           {laptop.modelo}
         </h3>
 
-        {/* Mini tira de 3 specs */}
-        <div className="grid grid-cols-3 gap-1.5 mb-4">
+        {/* Mini tira de 3 specs (CPU completo sin recortar) */}
+        <div className="flex flex-wrap items-center gap-1.5 mb-4">
           <div
             title={laptop.cpu}
-            className="rounded-[10px] bg-[#E8F3F6] dark:bg-[#141E24] px-2 py-1.5 flex items-center gap-1 min-w-0"
+            className="rounded-[10px] bg-[#E8F3F6] dark:bg-[#141E24] px-2.5 py-1.5 flex items-center gap-1.5 shrink-0"
           >
             <Cpu className="w-3 h-3 text-[#0B8B91] dark:text-[#94A3B8] shrink-0" />
-            <span className="text-[10px] font-bold text-[#0B1013] dark:text-[#F8FAFC] truncate">
+            <span className="text-[10.5px] font-bold text-[#0B1013] dark:text-[#F8FAFC] whitespace-nowrap">
               {shortCpu(laptop.cpu)}
             </span>
           </div>
           <div
             title={laptop.ram}
-            className="rounded-[10px] bg-[#E8F3F6] dark:bg-[#141E24] px-2 py-1.5 flex items-center gap-1 min-w-0"
+            className="rounded-[10px] bg-[#E8F3F6] dark:bg-[#141E24] px-2.5 py-1.5 flex items-center gap-1.5 shrink-0"
           >
             <MemoryStick className="w-3 h-3 text-[#0B8B91] dark:text-[#94A3B8] shrink-0" />
-            <span className="text-[10px] font-bold text-[#0B1013] dark:text-[#F8FAFC] truncate">
+            <span className="text-[10.5px] font-bold text-[#0B1013] dark:text-[#F8FAFC] whitespace-nowrap">
               {shortRam(laptop.ram)}
             </span>
           </div>
           <div
             title={laptop.almacenamiento}
-            className="rounded-[10px] bg-[#5CE1E6] px-2 py-1.5 flex items-center gap-1 min-w-0"
+            className="rounded-[10px] bg-[#5CE1E6] px-2.5 py-1.5 flex items-center gap-1.5 shrink-0"
           >
             <Database className="w-3 h-3 text-[#0B1013] shrink-0" />
-            <span className="text-[10px] font-heading font-black text-[#0B1013] truncate">
+            <span className="text-[10.5px] font-heading font-black text-[#0B1013] whitespace-nowrap">
               {shortStorage(laptop.almacenamiento)}
             </span>
           </div>
