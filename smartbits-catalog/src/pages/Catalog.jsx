@@ -286,7 +286,7 @@ export default function Catalog() {
             </p>
           </motion.div>
 
-          {/* Bloques de impacto 5 cols con animación Flip */}
+          {/* Bloques de impacto 5 cols con animación Flip (Opción 1: Foto macro editorial) */}
           <div className="lg:col-span-5 grid grid-cols-2 lg:grid-cols-1 gap-3 sm:gap-4">
             <HeroFlipCard
               entryDelay={0.08}
@@ -294,7 +294,7 @@ export default function Catalog() {
               intervalMs={5000}
               ariaLabel="Más de 20 pruebas técnicas"
               frontClassName="bg-[#DB162F] text-[#F8FAFC]"
-              backClassName="bg-[#DB162F] text-[#F8FAFC]"
+              backClassName="relative bg-[#0B1013] border-[1.5px] border-[#DB162F]/80"
               front={
                 <>
                   <p className="font-heading font-black text-[22px] sm:text-[32px] text-[#F8FAFC] leading-none tracking-[-0.03em]">
@@ -306,9 +306,22 @@ export default function Catalog() {
                 </>
               }
               back={
-                <p className="text-[11px] sm:text-[13px] font-bold leading-snug text-[#F8FAFC]">
-                  Se ejecutan programas de diagnóstico y pruebas técnicas en el momento de la entrega
-                </p>
+                <div className="relative w-full h-full flex flex-col justify-between p-3.5 sm:p-5">
+                  <img
+                    src="/hero-pruebas.jpg"
+                    alt="Diagnóstico técnico en placa base"
+                    loading="lazy"
+                    decoding="async"
+                    className="absolute inset-0 w-full h-full object-cover"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#0B1013]/95 via-[#0B1013]/65 to-[#0B1013]/15" />
+                  <span className="relative z-10 self-start px-2 py-0.5 rounded-[8px] bg-[#DB162F] text-[#F8FAFC] font-heading font-black text-[9px] uppercase tracking-[0.14em]">
+                    En vivo
+                  </span>
+                  <p className="relative z-10 text-[10.5px] sm:text-[12.5px] font-bold leading-snug text-[#F8FAFC] mt-2">
+                    Se ejecutan programas de diagnóstico y pruebas técnicas en el momento de la entrega
+                  </p>
+                </div>
               }
             />
 
@@ -318,7 +331,7 @@ export default function Catalog() {
               intervalMs={5000}
               ariaLabel="Más de 100 equipos vendidos"
               frontClassName="bg-[#5CE1E6] text-[#0B1013]"
-              backClassName="bg-[#5CE1E6] text-[#0B1013]"
+              backClassName="relative bg-[#0B1013] border-[1.5px] border-[#5CE1E6]/80"
               front={
                 <>
                   <p className="font-heading font-black text-[22px] sm:text-[32px] text-[#0B1013] leading-none tracking-[-0.03em]">
@@ -333,9 +346,22 @@ export default function Catalog() {
                 </>
               }
               back={
-                <p className="text-[11px] sm:text-[13px] font-bold leading-snug text-[#0B1013]">
-                  Clientes satisfechos, ningún caso de garantía, todas en perfecto estado
-                </p>
+                <div className="relative w-full h-full flex flex-col justify-between p-3.5 sm:p-5">
+                  <img
+                    src="/hero-equipos.jpg"
+                    alt="Laptop verificada lista para entrega"
+                    loading="lazy"
+                    decoding="async"
+                    className="absolute inset-0 w-full h-full object-cover"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#0B1013]/95 via-[#0B1013]/60 to-[#0B1013]/15" />
+                  <span className="relative z-10 self-start px-2 py-0.5 rounded-[8px] bg-[#5CE1E6] text-[#0B1013] font-heading font-black text-[9px] uppercase tracking-[0.14em]">
+                    0 garantías
+                  </span>
+                  <p className="relative z-10 text-[10.5px] sm:text-[12.5px] font-bold leading-snug text-[#F8FAFC] mt-2">
+                    Clientes satisfechos, ningún caso de garantía, todas en perfecto estado
+                  </p>
+                </div>
               }
             />
           </div>

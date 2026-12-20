@@ -110,7 +110,7 @@ export default function HeroFlipCard({
               WebkitBackfaceVisibility: 'hidden',
               transform: 'rotateY(180deg)',
             }}
-            className={`col-start-1 row-start-1 rounded-[24px] p-4 sm:p-6 flex flex-col justify-center ${backClassName}`}
+            className={`col-start-1 row-start-1 rounded-[24px] overflow-hidden flex flex-col justify-center ${backClassName}`}
           >
             {back}
           </div>
