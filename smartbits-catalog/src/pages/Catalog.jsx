@@ -294,7 +294,7 @@ export default function Catalog() {
               intervalMs={5000}
               ariaLabel="Más de 20 pruebas técnicas"
               frontClassName="bg-[#DB162F] text-[#F8FAFC]"
-              backClassName="bg-[#0B1013] border-[1.5px] border-[#DB162F] text-[#F8FAFC]"
+              backClassName="bg-[#DB162F] text-[#F8FAFC]"
               front={
                 <>
                   <p className="font-heading font-black text-[22px] sm:text-[32px] text-[#F8FAFC] leading-none tracking-[-0.03em]">
@@ -306,7 +306,7 @@ export default function Catalog() {
                 </>
               }
               back={
-                <p className="text-[11px] sm:text-[13px] font-semibold leading-snug text-[#F8FAFC]">
+                <p className="text-[11px] sm:text-[13px] font-bold leading-snug text-[#F8FAFC]">
                   Se ejecutan programas de diagnóstico y pruebas técnicas en el momento de la entrega
                 </p>
               }
@@ -318,7 +318,7 @@ export default function Catalog() {
               intervalMs={5000}
               ariaLabel="Más de 100 equipos vendidos"
               frontClassName="bg-[#5CE1E6] text-[#0B1013]"
-              backClassName="bg-[#0B1013] border-[1.5px] border-[#5CE1E6] text-[#F8FAFC]"
+              backClassName="bg-[#5CE1E6] text-[#0B1013]"
               front={
                 <>
                   <p className="font-heading font-black text-[22px] sm:text-[32px] text-[#0B1013] leading-none tracking-[-0.03em]">
@@ -333,7 +333,7 @@ export default function Catalog() {
                 </>
               }
               back={
-                <p className="text-[11px] sm:text-[13px] font-semibold leading-snug text-[#F8FAFC]">
+                <p className="text-[11px] sm:text-[13px] font-bold leading-snug text-[#0B1013]">
                   Clientes satisfechos, ningún caso de garantía, todas en perfecto estado
                 </p>
               }
