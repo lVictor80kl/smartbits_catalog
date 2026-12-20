@@ -1,11 +1,21 @@
-import { useEffect, useState, useRef, useCallback } from 'react';
+import { useEffect, useState, useCallback, useMemo, lazy, Suspense } from 'react';
 import { createPortal } from 'react-dom';
+import { motion, AnimatePresence } from 'framer-motion';
 import {
-  X, ShieldCheck,
+  X,
+  ArrowRight,
   ZoomIn,
-  ChevronLeft, ChevronRight, Zap, HardDrive, BatteryFull, Package, Keyboard, Mouse
+  Zap,
+  HardDrive,
+  BatteryFull,
+  Package,
+  Keyboard,
+  Mouse,
 } from 'lucide-react';
-import { getCloudinaryUrl } from "../utils/imageOptimizer.js";
+import MomentumGallery from './MomentumGallery';
+import { SPRING_MODAL, BACKDROP_TRANSITION } from '../utils/motion';
+
+const ImageLightbox = lazy(() => import('./ImageLightbox'));
 
 const tipoIcons = {
   RAM: Zap,
@@ -17,402 +27,209 @@ const tipoIcons = {
   Otros: Package,
 };
 
-function SpecItem({ icon, label, value }) {
-  const Icon = icon;
-  return (
-    <div className="flex gap-4 group">
-      <div className="w-12 h-12 rounded-2xl bg-brand-50 dark:bg-brand-900 border border-brand-100 dark:border-brand-800 flex items-center justify-center text-brand-500 dark:text-brand-400 group-hover:bg-brand-600 dark:group-hover:bg-brand-600 group-hover:text-white transition-all duration-300 shadow-sm">
-        <Icon className="w-5 h-5" />
-      </div>
-      <div className="flex flex-col justify-center">
-        <p className="text-brand-400 dark:text-brand-500 text-[9px] font-bold uppercase tracking-[0.2em] mb-1">{label}</p>
-        <p className="font-extrabold text-brand-800 dark:text-brand-200 text-xs sm:text-sm leading-tight tracking-tight">{value}</p>
-      </div>
-    </div>
-  );
-}
-
 export default function ComponentModal({ component, isOpen, onClose }) {
-  const [showBars, setShowBars] = useState(false);
   const [activeImageIndex, setActiveImageIndex] = useState(0);
-  const [isZoomed, setIsZoomed] = useState(false);
-  const touchStartX = useRef(null);
+  const [isLightboxOpen, setIsLightboxOpen] = useState(false);
 
-  const rawImages = (component?.imagenes && component.imagenes.length > 0)
-    ? component.imagenes
-    : (component?.imagen ? [component.imagen] : []);
-  const validImages = rawImages.filter(img => img && img !== '/default-laptop.png');
-  const images = validImages.length > 0 ? validImages : ['/default-component.png'];
-
-  const hasMultiple = images.length > 1;
+  const images = useMemo(() => {
+    const raw =
+      component?.imagenes && component.imagenes.length > 0
+        ? component.imagenes
+        : component?.imagen
+        ? [component.imagen]
+        : [];
+    const valid = raw.filter((img) => img && img !== '/default-laptop.png');
+    return valid.length > 0 ? valid : ['/default-component.png'];
+  }, [component]);
 
   const goToPrev = useCallback(() => {
-    setActiveImageIndex(prev => (prev === 0 ? images.length - 1 : prev - 1));
+    setActiveImageIndex((prev) => (prev === 0 ? images.length - 1 : prev - 1));
   }, [images.length]);
 
   const goToNext = useCallback(() => {
-    setActiveImageIndex(prev => (prev === images.length - 1 ? 0 : prev + 1));
+    setActiveImageIndex((prev) => (prev === images.length - 1 ? 0 : prev + 1));
   }, [images.length]);
 
   useEffect(() => {
-    if (isOpen) {
-      document.body.style.overflow = 'hidden';
-    }
+    if (!isOpen) return undefined;
+    document.body.style.overflow = 'hidden';
     return () => {
-      document.body.style.overflow = 'auto';
+      document.body.style.overflow = '';
     };
   }, [isOpen]);
 
   useEffect(() => {
-    if (isOpen) {
-      setActiveImageIndex(0);
-      setIsZoomed(false);
-      const timer = setTimeout(() => setShowBars(true), 100);
-      return () => clearTimeout(timer);
-    } else {
-      setShowBars(false);
-    }
-  }, [isOpen]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e) => {
-      if (e.key === 'ArrowLeft' && hasMultiple) { goToPrev(); e.preventDefault(); }
-      if (e.key === 'ArrowRight' && hasMultiple) { goToNext(); e.preventDefault(); }
-      if (e.key === 'Escape') {
-        if (isZoomed) setIsZoomed(false);
-        else onClose();
-      }
+    if (!isOpen || isLightboxOpen) return undefined;
+    const handleKey = (e) => {
+      if (e.key === 'ArrowLeft' && images.length > 1) goToPrev();
+      if (e.key === 'ArrowRight' && images.length > 1) goToNext();
+      if (e.key === 'Escape') onClose?.();
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isZoomed, hasMultiple, goToPrev, goToNext, onClose]);
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [isOpen, isLightboxOpen, images.length, goToPrev, goToNext, onClose]);
 
-  const handleTouchStart = (e) => {
-    touchStartX.current = e.touches[0].clientX;
-  };
-
-  const handleTouchEnd = (e) => {
-    if (!hasMultiple || touchStartX.current === null) return;
-    const diff = e.changedTouches[0].clientX - touchStartX.current;
-    if (Math.abs(diff) > 50) {
-      diff > 0 ? goToPrev() : goToNext();
-    }
-    touchStartX.current = null;
-  };
-
-  if (!isOpen || !component) return null;
-
-  const handleBackdropClick = (e) => {
-    if (e.target === e.currentTarget) onClose();
-  };
-
-  const isAvailable = component.disponibilidad === "Disponible";
-  const badgeClass = isAvailable
-    ? "bg-blue-50 dark:bg-brand-900 text-brand-600 dark:text-brand-400 border border-blue-100 dark:border-brand-700"
-    : "bg-orange-50 dark:bg-orange-900/30 text-orange-600 dark:text-orange-400 border border-orange-100 dark:border-orange-900/50";
-
-  const pVisual = component.estado?.pantalla ?? 10;
-  const pFuncional = component.estado?.carcasa ?? 9;
+  if (!isOpen || !component || typeof document === 'undefined') return null;
 
   const TipoIcon = tipoIcons[component.tipo] || Package;
+  const isAvailable = (component.disponibilidad || '').toLowerCase() === 'disponible';
 
-  const whatsappMessage = `Hola Smartbits, estoy interesado en el componente ${component.nombre} listado a $${component.precio}. ¿Pueden brindarme mayor información?`;
+  const whatsappMessage = `Hola Smartbits, estoy interesado en el componente ${component.nombre} listado a $${component.precio} USD. ¿Pueden brindarme mayor información?`;
   const whatsappUrl = `https://wa.me/584128444445?text=${encodeURIComponent(whatsappMessage)}`;
 
-  const renderTypeSpecs = () => {
-    switch (component.tipo) {
-      case 'RAM':
-        return (
-          <>
-            {component.generacion && <SpecItem icon={Zap} label="Generación" value={component.generacion} />}
-            {component.velocidad && <SpecItem icon={Zap} label="Velocidad" value={component.velocidad} />}
-            {component.capacidad && <SpecItem icon={Zap} label="Capacidad" value={component.capacidad} />}
-          </>
-        );
-      case 'SSD':
-        return (
-          <>
-            {component.capacidad && <SpecItem icon={HardDrive} label="Capacidad" value={component.capacidad} />}
-            {component.interfaz && <SpecItem icon={HardDrive} label="Interfaz" value={component.interfaz} />}
-            {component.tipo_ssd && <SpecItem icon={HardDrive} label="Tipo" value={component.tipo_ssd} />}
-          </>
-        );
-      case 'Bateria':
-        return (
-          <>
-            {component.capacidad_bateria && <SpecItem icon={BatteryFull} label="Capacidad" value={component.capacidad_bateria} />}
-            {component.ciclo && <SpecItem icon={BatteryFull} label="Ciclos de Carga" value={component.ciclo} />}
-          </>
-        );
-      case 'Teclado':
-      case 'Mouse':
-        return (
-          <>
-            {component.bluetooth && <SpecItem icon={component.tipo === 'Teclado' ? Keyboard : Mouse} label="Conexión" value={component.bluetooth} />}
-            {component.descripcion_personalizada && <SpecItem icon={Package} label="Descripción" value={component.descripcion_personalizada} />}
-          </>
-        );
-      case 'OTROS':
-      case 'Otros': {
-        const desc = component.descripcion || component.descripcion_personalizada;
-        return desc ? (
-          <SpecItem icon={Package} label="Descripción" value={desc} />
-        ) : null;
-      }
-      default:
-        return null;
-    }
-  };
+  const notes = (component.notas || component.descripcion || '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
 
-  const modalContent = (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-0 sm:p-4 md:p-6 lg:p-8" role="dialog" aria-modal="true">
-      <div
-        className="fixed inset-0 bg-brand-900/40 dark:bg-black/60 backdrop-blur-md transition-opacity animate-in fade-in duration-300"
-        onClick={handleBackdropClick}
-      />
-
-      <div className="relative w-full max-w-6xl h-full sm:h-auto max-h-screen sm:max-h-[85vh] lg:max-h-[90vh] flex flex-col pointer-events-auto bg-white dark:bg-brand-950 sm:rounded-[2.5rem] shadow-[0_25px_50px_-12px_rgba(15,23,42,0.25)] dark:shadow-[0_25px_50px_-12px_rgba(0,0,0,0.5)] overflow-hidden animate-welcome border border-brand-100/50 dark:border-brand-800/80 transition-colors duration-500">
-
-        <button
-          onClick={onClose}
-          className="absolute top-4 right-4 sm:top-6 sm:right-6 z-50 p-2 bg-white/80 dark:bg-brand-900/80 hover:bg-brand-50 dark:hover:bg-brand-800 rounded-full text-brand-800 dark:text-brand-300 transition-all border border-brand-100 dark:border-brand-700 backdrop-blur-sm group"
+  return createPortal(
+    <>
+      <AnimatePresence>
+        <div
+          className="fixed inset-0 z-[9995] flex items-end sm:items-center justify-center p-0 sm:p-4 md:p-6"
+          role="dialog"
+          aria-modal="true"
+          aria-label={component.nombre}
         >
-          <X className="w-5 h-5 sm:w-6 h-6 group-hover:rotate-90 transition-transform" />
-        </button>
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={BACKDROP_TRANSITION}
+            onClick={onClose}
+            className="fixed inset-0 bg-[#0B1013]/85"
+          />
 
-        <div className="overflow-y-auto flex-grow h-full custom-scrollbar">
-          <div className="grid grid-cols-1 md:grid-cols-[45%_55%] min-h-full">
+          <motion.div
+            initial={{ opacity: 0, y: 24, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 20, scale: 0.98 }}
+            transition={SPRING_MODAL}
+            className="relative z-10 w-full max-w-3xl max-h-[92vh] overflow-y-auto custom-scrollbar bg-[#0B1013] text-[#F8FAFC] rounded-t-[28px] sm:rounded-[28px] border-t-[1.5px] sm:border-[1.5px] border-[#5CE1E6]/65 p-5 sm:p-6 flex flex-col gap-5"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-[10px] bg-[#141E24] border border-[#5CE1E6]/45 text-[#5CE1E6] font-heading font-black text-[10px] uppercase tracking-wider">
+                <TipoIcon className="w-3.5 h-3.5" />
+                {component.tipo}
+              </span>
 
-            <div className="bg-brand-50/50 dark:bg-brand-900/30 p-6 sm:p-8 lg:p-10 flex flex-col gap-6 border-b md:border-b-0 md:border-r border-brand-100/50 dark:border-brand-800 h-full">
-
-              <div
-                className="relative flex-grow aspect-[4/3] md:aspect-auto md:min-h-[400px] rounded-3xl overflow-hidden bg-white dark:bg-brand-900 shadow-sm border border-brand-100 dark:border-brand-800 select-none"
-                onTouchStart={handleTouchStart}
-                onTouchEnd={handleTouchEnd}
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Cerrar"
+                className="w-9 h-9 rounded-[12px] bg-[#141E24] border border-white/15 hover:border-[#5CE1E6] flex items-center justify-center text-[#F8FAFC] cursor-pointer"
               >
-                <div
-                  className="w-full h-full flex items-center justify-center cursor-zoom-in group"
-                  onClick={() => setIsZoomed(true)}
-                  title="Conocer más de cerca"
-                >
-                  <img
-                    key={activeImageIndex}
-                    src={getCloudinaryUrl(images[activeImageIndex], 'full') || '/default-component.png'}
-                    alt={component.nombre}
-                    loading="lazy"
-                    onError={(e) => { e.target.onerror = null; e.target.src = '/default-component.png'; }}
-                    className="w-full h-full object-contain p-6 group-hover:scale-105 transition-all duration-700 ease-out animate-in fade-in duration-300"
-                  />
-                </div>
-
-                <div className="absolute top-4 right-4 bg-white/90 dark:bg-brand-950/90 p-2 rounded-xl text-brand-600 dark:text-brand-400 backdrop-blur-sm shadow-sm transition-all hover:scale-110">
-                  <ZoomIn className="w-5 h-5" />
-                </div>
-
-                {hasMultiple && (
-                  <>
-                    <button
-                      onClick={(e) => { e.stopPropagation(); goToPrev(); }}
-                      className="absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 sm:w-12 sm:h-12 bg-white/90 dark:bg-brand-900/90 hover:bg-white dark:hover:bg-brand-800 rounded-full flex items-center justify-center shadow-lg border border-brand-100 dark:border-brand-700 text-brand-700 dark:text-brand-300 transition-all hover:scale-110 backdrop-blur-sm opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-                      aria-label="Imagen anterior"
-                    >
-                      <ChevronLeft className="w-5 h-5 sm:w-6 sm:h-6" />
-                    </button>
-                    <button
-                      onClick={(e) => { e.stopPropagation(); goToNext(); }}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 sm:w-12 sm:h-12 bg-white/90 dark:bg-brand-900/90 hover:bg-white dark:hover:bg-brand-800 rounded-full flex items-center justify-center shadow-lg border border-brand-100 dark:border-brand-700 text-brand-700 dark:text-brand-300 transition-all hover:scale-110 backdrop-blur-sm opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-                      aria-label="Imagen siguiente"
-                    >
-                      <ChevronRight className="w-5 h-5 sm:w-6 sm:h-6" />
-                    </button>
-                  </>
-                )}
-
-                {hasMultiple && (
-                  <div className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-brand-900/70 dark:bg-black/70 text-white text-xs font-bold px-3 py-1.5 rounded-full backdrop-blur-sm flex items-center gap-2">
-                    <span>{activeImageIndex + 1} / {images.length}</span>
-                  </div>
-                )}
-              </div>
-
-              {hasMultiple && (
-                <div className="flex gap-3 overflow-x-auto pb-2 scrollbar-thin scrollbar-thumb-brand-300 dark:scrollbar-thumb-brand-700 scrollbar-track-transparent">
-                  {images.map((img, idx) => (
-                    <button
-                      key={idx}
-                      onClick={() => setActiveImageIndex(idx)}
-                      className={`shrink-0 w-14 h-14 sm:w-20 lg:w-24 aspect-square bg-white dark:bg-brand-900 rounded-2xl border-2 transition-all overflow-hidden p-1.5 ${activeImageIndex === idx
-                        ? 'border-brand-600 dark:border-brand-500 shadow-md scale-95 ring-2 ring-brand-600/20 dark:ring-brand-500/20'
-                        : 'border-brand-100 dark:border-brand-800 hover:border-brand-300 dark:hover:border-brand-600 opacity-60 hover:opacity-100'
-                        }`}
-                    >
-                      <img src={img} loading="lazy" onError={(e) => { e.target.onerror = null; e.target.src = '/default-component.png'; }} className="w-full h-full object-contain" alt={`thumb-${idx}`} />
-                    </button>
-                  ))}
-                </div>
-              )}
+                <X className="w-4 h-4" />
+              </button>
             </div>
 
-            <div className="p-8 sm:p-12 lg:p-14 flex flex-col bg-white dark:bg-brand-950 transition-colors">
-              <div className="mb-10">
-                <div className="flex items-center gap-3 mb-4">
-                  <TipoIcon className="w-5 h-5 text-brand-400 dark:text-brand-500" />
-                  <p className="text-[10px] lg:text-xs font-black text-brand-400 dark:text-brand-500 uppercase tracking-[0.3em]">{component.tipo}</p>
-                </div>
-                <h3 className="text-3xl sm:text-4xl lg:text-5xl font-black text-brand-800 dark:text-white leading-[1.05] mb-8 tracking-tighter">{component.nombre}</h3>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              <div className="relative aspect-[4/3] rounded-[20px] bg-[#E8F3F6] p-4 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setIsLightboxOpen(true)}
+                  className="absolute top-3 right-3 z-20 px-2.5 py-1 rounded-[10px] bg-[#FFFFFF] hover:bg-[#5CE1E6] text-[#0B1013] border border-[#0B1013]/15 font-heading font-black text-[10px] flex items-center gap-1 cursor-pointer"
+                >
+                  <ZoomIn className="w-3.5 h-3.5" />
+                  ZOOM
+                </button>
+                <MomentumGallery
+                  images={images}
+                  alt={component.nombre}
+                  fallback="/default-component.png"
+                  activeIndex={activeImageIndex}
+                  onChangeIndex={setActiveImageIndex}
+                  onImageClick={() => setIsLightboxOpen(true)}
+                  variant="modal"
+                  showArrowsOnHover={false}
+                  showDots={images.length > 1}
+                  cloudinarySize="full"
+                  imageClassName="p-2"
+                />
+              </div>
 
-                <div className="flex flex-wrap items-center gap-8">
-                  <div className="flex items-baseline gap-2">
-                    <span className="text-4xl sm:text-5xl lg:text-6xl font-black text-brand-900 dark:text-white tracking-tighter">${component.precio}</span>
-                    <span className="text-sm font-bold text-brand-400 dark:text-brand-500">USD</span>
-                  </div>
-                  <span className={`px-5 py-2 rounded-full text-[11px] font-black uppercase tracking-widest ${badgeClass}`}>
-                    {component.disponibilidad}
+              <div className="flex flex-col gap-4">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#5CE1E6] mb-1">
+                    {component.marca || component.tipo} •{' '}
+                    {isAvailable ? 'DISPONIBLE HOY' : component.disponibilidad}
+                  </p>
+                  <h2 className="font-heading font-black text-2xl leading-tight">
+                    {component.nombre}
+                  </h2>
+                </div>
+
+                <div className="rounded-[18px] bg-[#DB162F] px-4 py-3 inline-flex flex-col self-start">
+                  <span className="font-heading font-black text-2xl text-[#F8FAFC] leading-none">
+                    ${component.precio} USD
+                  </span>
+                  <span className="text-[10px] font-bold text-[#FECDD3] mt-1">
+                    Garantía directa Smartbits
                   </span>
                 </div>
-              </div>
 
-              <div className="bg-brand-50 dark:bg-brand-900 border border-brand-100/60 dark:border-brand-800/80 rounded-[3rem] p-8 lg:p-12 mb-12 relative overflow-hidden">
-                <div className="absolute top-0 right-0 w-32 h-32 bg-brand-100/30 dark:bg-brand-800/30 rounded-full -mr-16 -mt-16 blur-3xl"></div>
-
-                <h4 className="text-[11px] lg:text-xs font-black text-brand-800 dark:text-brand-300 flex items-center gap-4 mb-10 uppercase tracking-[0.2em]">
-                  <div className="w-10 h-10 rounded-2xl bg-brand-600 dark:bg-brand-700 flex items-center justify-center shadow-lg shadow-brand-600/20">
-                    <ShieldCheck className="w-6 h-6 text-white" />
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="rounded-[14px] bg-[#141E24] border border-white/15 p-3">
+                    <p className="text-[9.5px] font-bold uppercase tracking-wider text-[#94A3B8]">
+                      Marca
+                    </p>
+                    <p className="font-heading font-bold text-xs mt-1">
+                      {component.marca || '—'}
+                    </p>
                   </div>
-                  Estado Smartbits
-                </h4>
-
-                <div className="space-y-10">
-                  {[
-                    { label: "Estado Visual", val: pVisual },
-                    { label: "Estado Funcional", val: pFuncional }
-                  ].map((st, i) => (
-                    <div key={i}>
-                      <div className="flex justify-between text-xs lg:text-sm font-black text-brand-800 dark:text-brand-300 mb-4 uppercase tracking-wider">
-                        <span>{st.label}</span>
-                        <span className="text-brand-600 dark:text-brand-400">{st.val}/10</span>
-                      </div>
-                      <div className="w-full bg-brand-200/50 dark:bg-brand-800 rounded-full h-2">
-                        <div
-                          className="bg-brand-600 dark:bg-brand-500 h-full rounded-full transition-all duration-1000 ease-out"
-                          style={{ width: showBars ? `${st.val * 10}%` : '0%', transitionDelay: `${i * 150}ms` }}
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <h4 className="text-[10px] lg:text-xs font-black text-brand-400 dark:text-brand-600 mb-8 uppercase tracking-[0.4em]">Ficha Técnica</h4>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-y-10 gap-x-12 mb-14">
-                {component.marca && <SpecItem icon={Package} label="Marca" value={component.marca} />}
-                {renderTypeSpecs()}
-              </div>
-
-              {component.otros && component.otros.trim() !== "" && (
-                <div className="others">
-                  <p className='text-[10px] lg:text-xs font-black text-brand-400 dark:text-brand-600 mb-8 uppercase tracking-[0.4em]'>Otros:</p>
-                  <div className='flex items-center gap-4'>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-y-10 gap-x-12 mb-14">
-                      <SpecItem icon={Package} label="Otras Características" value={component.otros} />
-                    </div>
+                  <div className="rounded-[14px] bg-[#E8F3F6] text-[#0B1013] p-3">
+                    <p className="text-[9.5px] font-bold uppercase tracking-wider text-[#0B1013]/65">
+                      Capacidad
+                    </p>
+                    <p className="font-heading font-black text-xs mt-1">
+                      {component.capacidad || 'Estándar'}
+                    </p>
                   </div>
                 </div>
-              )}
 
-              <div className="mt-auto pt-10 border-t border-brand-100 dark:border-brand-800">
+                {notes.length > 0 && (
+                  <div className="rounded-[14px] bg-[#141E24] border border-[#5CE1E6]/35 p-3.5 space-y-1.5">
+                    <p className="text-[9.5px] font-bold uppercase tracking-wider text-[#5CE1E6]">
+                      Detalles
+                    </p>
+                    {notes.map((line, i) => (
+                      <p key={i} className="text-xs text-[#F8FAFC]">
+                        • {line}
+                      </p>
+                    ))}
+                  </div>
+                )}
+
                 <a
                   href={whatsappUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="w-full bg-brand-900 dark:bg-brand-800 hover:bg-brand-800 dark:hover:bg-brand-700 text-white py-6 px-10 rounded-3xl font-black transition-all shadow-2xl shadow-brand-900/20 dark:shadow-none flex items-center justify-center gap-5 text-lg lg:text-xl transform hover:-translate-y-1.5 active:translate-y-0 text-center"
+                  className="mt-auto w-full py-3.5 px-5 rounded-[16px] bg-[#5CE1E6] hover:bg-[#49d3d8] text-[#0B1013] font-heading font-black text-xs uppercase tracking-wide flex items-center justify-center gap-2 transition-colors"
                 >
-                  <img src="/whatsapp.png" alt="WhatsApp" className="w-8 h-8 object-contain" />
-                  Más información
+                  <img src="/whatsapp.png" alt="" className="w-5 h-5 object-contain" />
+                  <span>ESCRIBIR AL WHATSAPP</span>
+                  <ArrowRight className="w-4 h-4" />
                 </a>
               </div>
             </div>
-          </div>
+          </motion.div>
         </div>
-      </div>
+      </AnimatePresence>
 
-      {isZoomed && createPortal(
-        <div
-          className="fixed inset-0 z-[10000] bg-white/95 dark:bg-black/95 backdrop-blur-xl flex flex-col items-center justify-center cursor-zoom-out animate-in fade-in duration-300 select-none"
-          onTouchStart={handleTouchStart}
-          onTouchEnd={handleTouchEnd}
-        >
-          <div className="fixed top-0 left-0 right-0 z-[10001] flex items-center justify-between px-6 py-4 bg-gradient-to-b from-black/10 to-transparent">
-            <div className="flex items-center gap-3 bg-brand-900/80 dark:bg-brand-100/10 text-white text-xs px-4 py-2 rounded-full backdrop-blur-sm shadow-xl pointer-events-none">
-              <ZoomIn className="w-4 h-4" />
-              <span>Zoom de imagen</span>
-            </div>
-
-            <button
-              className="p-3 bg-brand-900/10 dark:bg-white/10 hover:bg-brand-900/20 dark:hover:bg-white/20 rounded-full text-brand-900 dark:text-white transition-all backdrop-blur-sm"
-              onClick={(e) => { e.stopPropagation(); setIsZoomed(false); }}
-            >
-              <X className="w-8 h-8" />
-            </button>
-          </div>
-
-          {hasMultiple && (
-            <div className="fixed bottom-8 left-1/2 -translate-x-1/2 z-[10001] bg-brand-900/70 dark:bg-black/70 text-white text-sm font-bold px-4 py-2 rounded-full backdrop-blur-sm">
-              {activeImageIndex + 1} / {images.length}
-            </div>
-          )}
-
-          {hasMultiple && (
-            <>
-              <button
-                onClick={(e) => { e.stopPropagation(); goToPrev(); }}
-                className="fixed left-6 top-1/2 -translate-y-1/2 z-[10001] w-14 h-14 bg-white/80 dark:bg-brand-900/80 hover:bg-white dark:hover:bg-brand-800 rounded-full flex items-center justify-center shadow-2xl border border-brand-100 dark:border-brand-700 text-brand-700 dark:text-brand-300 transition-all hover:scale-110 backdrop-blur-sm"
-                aria-label="Imagen anterior"
-              >
-                <ChevronLeft className="w-7 h-7" />
-              </button>
-              <button
-                onClick={(e) => { e.stopPropagation(); goToNext(); }}
-                className="fixed right-6 top-1/2 -translate-y-1/2 z-[10001] w-14 h-14 bg-white/80 dark:bg-brand-900/80 hover:bg-white dark:hover:bg-brand-800 rounded-full flex items-center justify-center shadow-2xl border border-brand-100 dark:border-brand-700 text-brand-700 dark:text-brand-300 transition-all hover:scale-110 backdrop-blur-sm"
-                aria-label="Imagen siguiente"
-              >
-                <ChevronRight className="w-7 h-7" />
-              </button>
-            </>
-          )}
-
-          <img
-            src={images[activeImageIndex] || '/default-component.png'}
-            alt="Zoom"
-            loading="lazy"
-            onError={(e) => { e.target.onerror = null; e.target.src = '/default-component.png'; }}
-            className="w-full h-full max-w-[95vw] max-h-[95vh] md:max-w-[85vw] md:max-h-[85vh] object-contain transition-transform duration-500 ease-[cubic-bezier(0.25,1,0.5,1)] animate-in fade-in duration-300"
-            onClick={(e) => { e.stopPropagation(); setIsZoomed(false); }}
+      <Suspense fallback={null}>
+        {isLightboxOpen && (
+          <ImageLightbox
+            isOpen={isLightboxOpen}
+            images={images}
+            initialIndex={activeImageIndex}
+            title={component.nombre}
+            fallback="/default-component.png"
+            onClose={() => setIsLightboxOpen(false)}
+            onIndexChange={setActiveImageIndex}
           />
-
-          {hasMultiple && (
-            <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-[10001] flex gap-2 max-w-[90vw] overflow-x-auto pb-1 px-4">
-              {images.map((img, idx) => (
-                <button
-                  key={idx}
-                  onClick={(e) => { e.stopPropagation(); setActiveImageIndex(idx); }}
-                  className={`shrink-0 w-12 h-12 rounded-xl border-2 overflow-hidden transition-all ${activeImageIndex === idx
-                    ? 'border-white shadow-lg scale-110 ring-2 ring-white/50'
-                    : 'border-white/30 opacity-50 hover:opacity-100 hover:border-white/60'
-                    }`}
-                >
-                  <img src={img} alt="" className="w-full h-full object-cover" />
-                </button>
-              ))}
-            </div>
-          )}
-        </div>,
-        document.body
-      )}
-
-    </div>
+        )}
+      </Suspense>
+    </>,
+    document.body
   );
-
-  return createPortal(modalContent, document.body);
 }

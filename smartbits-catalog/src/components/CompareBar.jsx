@@ -1,53 +1,87 @@
-import { X, GitCompareArrows } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { X, ArrowRight, GitCompareArrows } from 'lucide-react';
 import { getCloudinaryUrl } from '../utils/imageOptimizer.js';
+import { SPRING_POP } from '../utils/motion';
 
-export default function CompareBar({ items = [], getImage, max, canCompare, onCompare, onClear }) {
-  if (items.length === 0) return null;
-
+export default function CompareBar({
+  items = [],
+  getImage,
+  max = 5,
+  canCompare,
+  onCompare,
+  onClear,
+}) {
   const resolveImage = getImage || (() => '/default-laptop.png');
 
   return (
-    <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-lg">
-      <div className="flex items-center gap-3 bg-brand-900 dark:bg-brand-800 text-white rounded-2xl shadow-2xl shadow-brand-900/30 px-3 py-2.5 border border-brand-700 dark:border-brand-700">
-        <div className="flex items-center gap-1.5 min-w-0">
-          {items.map((item) => (
-            <div
-              key={item.id}
-              className="w-8 h-8 rounded-lg bg-white/10 border border-white/20 overflow-hidden shrink-0"
-              title={item.modelo || item.nombre}
-            >
-              <img
-                src={getCloudinaryUrl(resolveImage(item), 'thumb') || '/default-laptop.png'}
-                alt={item.modelo || item.nombre}
-                onError={(e) => { e.target.onerror = null; e.target.src = '/default-laptop.png'; }}
-                className="w-full h-full object-contain p-0.5"
-              />
+    <AnimatePresence>
+      {items.length > 0 && (
+        <motion.div
+          initial={{ y: 100, opacity: 0 }}
+          animate={{ y: 0, opacity: 1 }}
+          exit={{ y: 100, opacity: 0 }}
+          transition={SPRING_POP}
+          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-lg pb-safe"
+        >
+          <div className="rounded-[22px] bg-[#5CE1E6] text-[#0B1013] px-3.5 py-2.5 flex items-center justify-between gap-3 border-2 border-[#0B1013]">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex items-center -space-x-2 shrink-0">
+                {items.map((item) => (
+                  <motion.div
+                    layout
+                    initial={{ scale: 0.6, opacity: 0 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                    exit={{ scale: 0.6, opacity: 0 }}
+                    key={item.id}
+                    className="w-8 h-8 rounded-[10px] bg-[#E8F3F6] border-2 border-[#0B1013] overflow-hidden p-0.5"
+                    title={item.modelo || item.nombre}
+                  >
+                    <img
+                      src={getCloudinaryUrl(resolveImage(item), 'thumb') || '/default-laptop.png'}
+                      alt={item.modelo || item.nombre}
+                      onError={(e) => {
+                        e.currentTarget.onerror = null;
+                        e.currentTarget.src = '/default-laptop.png';
+                      }}
+                      className="w-full h-full object-contain"
+                    />
+                  </motion.div>
+                ))}
+              </div>
+              <div className="min-w-0">
+                <p className="font-heading font-black text-xs uppercase leading-none truncate">
+                  {items.length} / {max} {items.length === 1 ? 'equipo' : 'equipos'}
+                </p>
+                <p className="text-[10px] font-semibold text-[#0F172A] truncate mt-0.5">
+                  {canCompare ? 'Listos para comparar' : 'Elige al menos 2'}
+                </p>
+              </div>
             </div>
-          ))}
-          <span className="ml-1 text-[10px] font-bold text-brand-300 whitespace-nowrap shrink-0">
-            {items.length}/{max}
-          </span>
-        </div>
 
-        <div className="flex items-center gap-2 ml-auto shrink-0">
-          <button
-            onClick={onClear}
-            className="p-1.5 rounded-full text-brand-300 hover:text-white hover:bg-brand-700 transition-colors"
-            aria-label="Limpiar comparación"
-            title="Limpiar"
-          >
-            <X className="w-4 h-4" />
-          </button>
-          <button
-            onClick={onCompare}
-            disabled={!canCompare}
-            className="bg-white text-brand-900 hover:bg-brand-100 disabled:opacity-40 disabled:cursor-not-allowed rounded-full px-4 py-1.5 text-xs font-black transition-colors flex items-center gap-1.5"
-          >
-            <GitCompareArrows className="w-3.5 h-3.5" />
-            Comparar
-          </button>
-        </div>
-      </div>
-    </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={onClear}
+                aria-label="Limpiar comparación"
+                title="Limpiar"
+                className="w-8 h-8 rounded-[10px] bg-[#0B1013]/10 hover:bg-[#0B1013]/20 text-[#0B1013] flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={onCompare}
+                disabled={!canCompare}
+                className="h-9 px-3.5 rounded-[12px] bg-[#0B1013] hover:bg-[#141E24] text-[#5CE1E6] disabled:opacity-45 disabled:cursor-not-allowed font-heading font-black text-[11px] uppercase tracking-wide flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <GitCompareArrows className="w-3.5 h-3.5" />
+                <span>Comparar</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
