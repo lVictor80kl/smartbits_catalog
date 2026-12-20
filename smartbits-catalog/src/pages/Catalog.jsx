@@ -307,11 +307,9 @@ export default function Catalog() {
               }
               back={
                 <div className="w-full h-full p-4 sm:p-5 flex flex-col justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
-                    <span className="w-6 h-6 rounded-[8px] bg-[#0B1013] text-[#F8FAFC] flex items-center justify-center shrink-0">
-                      <Activity className="w-3.5 h-3.5" />
-                    </span>
-                    <span className="text-[9.5px] sm:text-[10.5px] font-heading font-black uppercase tracking-[0.12em] text-[#FECDD3]">
+                  <div className="inline-flex self-start items-center gap-1.5 px-2.5 py-1 rounded-[10px] bg-[#0B1013] text-[#F8FAFC]">
+                    <Activity className="w-3.5 h-3.5 shrink-0 text-[#FECDD3]" />
+                    <span className="text-[9.5px] sm:text-[10.5px] font-heading font-black uppercase tracking-[0.12em]">
                       En vivo
                     </span>
                   </div>
@@ -354,7 +352,7 @@ export default function Catalog() {
                   <div className="inline-flex self-start items-center gap-1.5 px-2.5 py-1 rounded-[10px] bg-[#0B1013] text-[#5CE1E6]">
                     <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
                     <span className="text-[9.5px] sm:text-[10.5px] font-heading font-black uppercase tracking-[0.12em]">
-                      Con garantía
+                      Garantía
                     </span>
                   </div>
                   <p className="text-[10.5px] sm:text-xs font-bold leading-snug text-[#0B1013]">
