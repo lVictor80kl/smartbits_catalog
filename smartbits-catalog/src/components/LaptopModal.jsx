@@ -158,14 +158,14 @@ export default function LaptopModal({ laptop, isOpen, onClose }) {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.98 }}
             transition={SPRING_MODAL}
-            className="relative z-10 w-full max-w-5xl max-h-[100dvh] sm:max-h-[92vh] h-[100dvh] sm:h-auto flex flex-col bg-[#0B1013] text-[#F8FAFC] sm:rounded-[28px] border-0 sm:border-[1.5px] border-[#5CE1E6]/65 overflow-hidden"
+            className="relative z-10 w-full max-w-5xl max-h-[100dvh] sm:max-h-[92vh] h-[100dvh] sm:h-auto flex flex-col bg-[#FFFFFF] dark:bg-[#0B1013] text-[#0B1013] dark:text-[#F8FAFC] sm:rounded-[28px] border-0 sm:border-[1.5px] border-[#0B8B91]/40 dark:border-[#5CE1E6]/65 overflow-hidden"
           >
             {/* Top Bar */}
-            <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-white/10 shrink-0">
+            <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-[#0B1013]/10 dark:border-white/10 shrink-0">
               <button
                 type="button"
                 onClick={onClose}
-                className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#94A3B8] hover:text-[#5CE1E6] transition-colors cursor-pointer"
+                className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#475569] dark:text-[#94A3B8] hover:text-[#0B8B91] dark:hover:text-[#5CE1E6] transition-colors cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4" />
                 <span>Volver al catálogo</span>
@@ -175,10 +175,10 @@ export default function LaptopModal({ laptop, isOpen, onClose }) {
                 <button
                   type="button"
                   onClick={handleShare}
-                  className="h-9 px-3 rounded-[12px] bg-[#141E24] border border-white/20 hover:border-[#5CE1E6] text-[#F8FAFC] text-[11px] font-bold uppercase tracking-wide flex items-center gap-1.5 transition-colors cursor-pointer"
+                  className="h-9 px-3 rounded-[12px] bg-[#E8F3F6] dark:bg-[#141E24] border border-[#0B1013]/15 dark:border-white/20 hover:border-[#0B8B91] dark:hover:border-[#5CE1E6] text-[#0B1013] dark:text-[#F8FAFC] text-[11px] font-bold uppercase tracking-wide flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
                   {copied ? (
-                    <Check className="w-3.5 h-3.5 text-[#5CE1E6]" />
+                    <Check className="w-3.5 h-3.5 text-[#0B8B91] dark:text-[#5CE1E6]" />
                   ) : (
                     <Share2 className="w-3.5 h-3.5" />
                   )}
@@ -188,7 +188,7 @@ export default function LaptopModal({ laptop, isOpen, onClose }) {
                   type="button"
                   onClick={onClose}
                   aria-label="Cerrar ficha"
-                  className="w-9 h-9 rounded-[12px] bg-[#141E24] border border-white/20 hover:border-[#5CE1E6] text-[#F8FAFC] flex items-center justify-center transition-colors cursor-pointer"
+                  className="w-9 h-9 rounded-[12px] bg-[#E8F3F6] dark:bg-[#141E24] border border-[#0B1013]/15 dark:border-white/20 hover:border-[#0B8B91] dark:hover:border-[#5CE1E6] text-[#0B1013] dark:text-[#F8FAFC] flex items-center justify-center transition-colors cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -260,8 +260,8 @@ export default function LaptopModal({ laptop, isOpen, onClose }) {
                           aria-label={`Ver foto ${idx + 1}`}
                           className={`shrink-0 w-16 h-14 sm:w-20 sm:h-16 rounded-[14px] p-1 bg-[#E8F3F6] transition-all cursor-pointer overflow-hidden ${
                             idx === activeImageIndex
-                              ? 'border-2 border-[#5CE1E6] opacity-100'
-                              : 'border border-white/15 opacity-55 hover:opacity-100'
+                              ? 'border-2 border-[#0B8B91] dark:border-[#5CE1E6] opacity-100'
+                              : 'border border-[#0B1013]/15 dark:border-white/15 opacity-55 hover:opacity-100'
                           }`}
                         >
                           <img
@@ -280,7 +280,7 @@ export default function LaptopModal({ laptop, isOpen, onClose }) {
                   )}
 
                   {/* Estado estético Desktop (franja abierta con divisores, SIN tarjeta ni grado) */}
-                  <div className="hidden lg:block pt-4 border-t border-white/12">
+                  <div className="hidden lg:block pt-4 border-t border-[#0B1013]/12 dark:border-white/12">
                     <AestheticStrip
                       pScreen={pScreen}
                       pBody={pBody}
@@ -294,12 +294,12 @@ export default function LaptopModal({ laptop, isOpen, onClose }) {
                   {/* Título y bloque de precio */}
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#5CE1E6] mb-1">
+                      <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#0B8B91] dark:text-[#5CE1E6] mb-1">
                         {laptop.marca} • {isAvailable ? 'DISPONIBLE HOY' : laptop.disponibilidad}
                       </p>
                       <h2
                         id="laptop-modal-title"
-                        className="font-heading font-black text-2xl sm:text-3xl leading-[1.06] text-[#F8FAFC] tracking-tight"
+                        className="font-heading font-black text-2xl sm:text-3xl leading-[1.06] text-[#0B1013] dark:text-[#F8FAFC] tracking-tight"
                       >
                         {laptop.modelo}
                       </h2>
@@ -329,7 +329,7 @@ export default function LaptopModal({ laptop, isOpen, onClose }) {
                   </div>
 
                   {/* Estado estético Mobile (franja abierta, SIN tarjeta ni grado) */}
-                  <div className="lg:hidden py-3.5 border-y border-white/12">
+                  <div className="lg:hidden py-3.5 border-y border-[#0B1013]/12 dark:border-white/12">
                     <AestheticStrip
                       pScreen={pScreen}
                       pBody={pBody}
@@ -339,19 +339,19 @@ export default function LaptopModal({ laptop, isOpen, onClose }) {
 
                   {/* Ficha técnica Bento 2×2 */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {/* Procesador (variant: dark) */}
-                    <div className="rounded-[18px] bg-[#0B1013] border-[1.5px] border-[#5CE1E6] p-3.5 flex flex-col gap-1.5">
-                      <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-[#5CE1E6]">
+                    {/* Procesador (variant: dark con acento) */}
+                    <div className="rounded-[18px] bg-[#FFFFFF] dark:bg-[#0B1013] border-[1.5px] border-[#0B8B91] dark:border-[#5CE1E6] p-3.5 flex flex-col gap-1.5">
+                      <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-[#0B8B91] dark:text-[#5CE1E6]">
                         <Cpu className="w-3.5 h-3.5" />
                         <span>Procesador</span>
                       </div>
-                      <p className="font-heading font-bold text-xs sm:text-[13px] text-[#F8FAFC] leading-snug">
+                      <p className="font-heading font-bold text-xs sm:text-[13px] text-[#0B1013] dark:text-[#F8FAFC] leading-snug">
                         {laptop.cpu || '—'}
                       </p>
                     </div>
 
                     {/* RAM & SSD (variant: light) */}
-                    <div className="rounded-[18px] bg-[#E8F3F6] p-3.5 flex flex-col gap-1.5 text-[#0B1013]">
+                    <div className="rounded-[18px] bg-[#E8F3F6] border border-[#0B1013]/10 dark:border-transparent p-3.5 flex flex-col gap-1.5 text-[#0B1013]">
                       <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-[#0B1013]/70">
                         <MemoryStick className="w-3.5 h-3.5" />
                         <span>RAM &amp; Almacenamiento</span>
@@ -365,29 +365,29 @@ export default function LaptopModal({ laptop, isOpen, onClose }) {
                     </div>
 
                     {/* Pantalla & GPU (variant: dark-subtle) */}
-                    <div className="rounded-[18px] bg-[#141E24] border border-white/15 p-3.5 flex flex-col gap-1.5">
-                      <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-[#94A3B8]">
+                    <div className="rounded-[18px] bg-[#E8F3F6]/60 dark:bg-[#141E24] border border-[#0B1013]/12 dark:border-white/15 p-3.5 flex flex-col gap-1.5">
+                      <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-[#475569] dark:text-[#94A3B8]">
                         <Monitor className="w-3.5 h-3.5" />
                         <span>Pantalla &amp; Gráficos</span>
                       </div>
-                      <p className="text-xs font-bold text-[#F8FAFC] leading-snug">
+                      <p className="text-xs font-bold text-[#0B1013] dark:text-[#F8FAFC] leading-snug">
                         {screenText || '—'}
                       </p>
-                      <p className="text-xs font-bold text-[#F8FAFC] leading-snug">
+                      <p className="text-xs font-bold text-[#0B1013] dark:text-[#F8FAFC] leading-snug">
                         {laptop.gpu || '—'}
                       </p>
                     </div>
 
                     {/* Sistema & Batería (variant: dark-subtle) */}
-                    <div className="rounded-[18px] bg-[#141E24] border border-white/15 p-3.5 flex flex-col gap-1.5">
-                      <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-[#94A3B8]">
+                    <div className="rounded-[18px] bg-[#E8F3F6]/60 dark:bg-[#141E24] border border-[#0B1013]/12 dark:border-white/15 p-3.5 flex flex-col gap-1.5">
+                      <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-[#475569] dark:text-[#94A3B8]">
                         <LayoutDashboard className="w-3.5 h-3.5" />
                         <span>Sistema &amp; Batería</span>
                       </div>
-                      <p className="text-xs font-bold text-[#F8FAFC] leading-snug">
+                      <p className="text-xs font-bold text-[#0B1013] dark:text-[#F8FAFC] leading-snug">
                         {laptop.windows || '—'}
                       </p>
-                      <p className="text-[11px] font-semibold text-[#5CE1E6] flex items-center gap-1 leading-snug">
+                      <p className="text-[11px] font-semibold text-[#0B8B91] dark:text-[#5CE1E6] flex items-center gap-1 leading-snug">
                         <BatteryCharging className="w-3.5 h-3.5 shrink-0" />
                         <span>Batería: {laptop.bateria || 'Verificada'}</span>
                       </p>
@@ -396,8 +396,8 @@ export default function LaptopModal({ laptop, isOpen, onClose }) {
 
                   {/* Tarjeta dedicada EXTRAS (texto limpio dentro de la tarjeta principal) */}
                   {extrasItems.length > 0 && (
-                    <div className="rounded-[18px] bg-[#141E24] border border-[#5CE1E6]/40 p-3.5 flex flex-col gap-1.5">
-                      <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-[#5CE1E6]">
+                    <div className="rounded-[18px] bg-[#E8F3F6]/60 dark:bg-[#141E24] border border-[#0B8B91]/35 dark:border-[#5CE1E6]/40 p-3.5 flex flex-col gap-1.5">
+                      <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-[#0B8B91] dark:text-[#5CE1E6]">
                         <Sparkles className="w-3.5 h-3.5" />
                         <span>Extras</span>
                       </div>
@@ -405,7 +405,7 @@ export default function LaptopModal({ laptop, isOpen, onClose }) {
                         {extrasItems.map((item, idx) => (
                           <p
                             key={idx}
-                            className="text-xs font-bold text-[#F8FAFC] leading-snug"
+                            className="text-xs font-bold text-[#0B1013] dark:text-[#F8FAFC] leading-snug"
                           >
                             {item}
                           </p>
@@ -464,7 +464,7 @@ function AestheticStrip({ pScreen, pBody, showBars }) {
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#94A3B8]">
+        <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#475569] dark:text-[#94A3B8]">
           Estado estético
         </p>
       </div>
@@ -472,30 +472,30 @@ function AestheticStrip({ pScreen, pBody, showBars }) {
       <div className="grid grid-cols-2 gap-4">
         <div className="space-y-1.5">
           <div className="flex items-center justify-between text-xs">
-            <span className="font-semibold text-[#F8FAFC]">Pantalla</span>
-            <span className="font-heading font-black text-[#5CE1E6]">{safeScreen}/10</span>
+            <span className="font-semibold text-[#0B1013] dark:text-[#F8FAFC]">Pantalla</span>
+            <span className="font-heading font-black text-[#0B8B91] dark:text-[#5CE1E6]">{safeScreen}/10</span>
           </div>
-          <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+          <div className="w-full h-1.5 rounded-full bg-[#0B1013]/12 dark:bg-white/10 overflow-hidden">
             <motion.div
               initial={{ width: 0 }}
               animate={{ width: showBars ? `${safeScreen * 10}%` : '0%' }}
               transition={{ duration: 0.75, ease: [0.16, 1, 0.3, 1] }}
-              className="h-full rounded-full bg-[#5CE1E6]"
+              className="h-full rounded-full bg-[#0B8B91] dark:bg-[#5CE1E6]"
             />
           </div>
         </div>
 
         <div className="space-y-1.5">
           <div className="flex items-center justify-between text-xs">
-            <span className="font-semibold text-[#F8FAFC]">Carcasa</span>
-            <span className="font-heading font-black text-[#5CE1E6]">{safeBody}/10</span>
+            <span className="font-semibold text-[#0B1013] dark:text-[#F8FAFC]">Carcasa</span>
+            <span className="font-heading font-black text-[#0B8B91] dark:text-[#5CE1E6]">{safeBody}/10</span>
           </div>
-          <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+          <div className="w-full h-1.5 rounded-full bg-[#0B1013]/12 dark:bg-white/10 overflow-hidden">
             <motion.div
               initial={{ width: 0 }}
               animate={{ width: showBars ? `${safeBody * 10}%` : '0%' }}
               transition={{ duration: 0.75, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
-              className="h-full rounded-full bg-[#5CE1E6]"
+              className="h-full rounded-full bg-[#0B8B91] dark:bg-[#5CE1E6]"
             />
           </div>
         </div>

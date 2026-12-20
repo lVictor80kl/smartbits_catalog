@@ -169,7 +169,7 @@ export default function LaptopCard({
           <div className="grid grid-cols-2 gap-1.5">
             <div
               title={laptop.ram}
-              className="rounded-[12px] bg-[#E8F3F6] dark:bg-[#141E24] px-3 py-1.5 flex items-center gap-1.5 min-w-0"
+              className="rounded-[12px] bg-[#E8F3F6] dark:bg-[#141E24] border border-[#0B1013]/10 dark:border-transparent px-3 py-1.5 flex items-center gap-1.5 min-w-0"
             >
               <MemoryStick className="w-3.5 h-3.5 text-[#0B8B91] dark:text-[#94A3B8] shrink-0" />
               <span className="text-[11px] font-bold text-[#0B1013] dark:text-[#F8FAFC] truncate">
@@ -178,7 +178,7 @@ export default function LaptopCard({
             </div>
             <div
               title={laptop.almacenamiento}
-              className="rounded-[12px] bg-[#E8F3F6] dark:bg-[#141E24] px-3 py-1.5 flex items-center gap-1.5 min-w-0"
+              className="rounded-[12px] bg-[#E8F3F6] dark:bg-[#141E24] border border-[#0B1013]/10 dark:border-transparent px-3 py-1.5 flex items-center gap-1.5 min-w-0"
             >
               <Database className="w-3.5 h-3.5 text-[#0B8B91] dark:text-[#94A3B8] shrink-0" />
               <span className="text-[11px] font-bold text-[#0B1013] dark:text-[#F8FAFC] truncate">
