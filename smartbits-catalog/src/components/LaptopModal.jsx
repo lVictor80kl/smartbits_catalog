@@ -16,6 +16,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import MomentumGallery from './MomentumGallery';
+import WhatsAppIcon from './WhatsAppIcon';
 import { SPRING_MODAL, BACKDROP_TRANSITION } from '../utils/motion';
 
 const ImageLightbox = lazy(() => import('./ImageLightbox'));
@@ -422,7 +423,7 @@ export default function LaptopModal({ laptop, isOpen, onClose }) {
                       rel="noopener noreferrer"
                       className="w-full h-13 py-3.5 px-5 rounded-[16px] bg-[#5CE1E6] hover:bg-[#49d3d8] text-[#0B1013] font-heading font-black text-xs sm:text-sm uppercase tracking-wide flex items-center justify-center gap-2.5 transition-colors"
                     >
-                      <img src="/whatsapp.png" alt="" className="w-5 h-5 object-contain shrink-0" />
+                      <WhatsAppIcon className="w-5 h-5 shrink-0" />
                       <span>ESCRIBIR AL WHATSAPP</span>
                       <ArrowRight className="w-4 h-4" />
                     </a>
