@@ -222,7 +222,7 @@ export default function FiltersSheet({
                   className="relative z-10 w-full md:max-w-lg max-h-[88vh] overflow-y-auto custom-scrollbar rounded-t-[32px] md:rounded-[28px] bg-[#0B1013] border-t-[1.5px] md:border-[1.5px] border-[#5CE1E6]/55 p-5 sm:p-6 pb-safe flex flex-col gap-5 text-[#F8FAFC]"
                 >
                   {/* Handle móvil */}
-                  <div className="w-12 h-1.5 rounded-full bg-white/20 mx-auto md:hidden" />
+                  <div className="w-12 h-1.5 rounded-full bg-white/20 mx-auto md:hidden shrink-0" />
 
                   <div className="flex items-center justify-between gap-4">
                     <h2 className="font-heading font-black text-xl uppercase tracking-tight">
@@ -393,7 +393,7 @@ export default function FiltersSheet({
                   <button
                     type="button"
                     onClick={() => setIsOpen(false)}
-                    className="w-full h-12 rounded-[16px] bg-[#5CE1E6] hover:bg-[#49d3d8] text-[#0B1013] font-heading font-black text-xs uppercase tracking-wide flex items-center justify-center gap-2 transition-colors cursor-pointer mt-1"
+                    className="w-full min-h-[50px] py-3.5 px-5 shrink-0 rounded-[16px] bg-[#5CE1E6] hover:bg-[#49d3d8] text-[#0B1013] font-heading font-black text-xs sm:text-sm uppercase tracking-wide flex items-center justify-center gap-2 transition-colors cursor-pointer mt-1"
                   >
                     <span>
                       VER {resultCount} {resultCount === 1 ? 'EQUIPO DISPONIBLE' : 'EQUIPOS DISPONIBLES'}
