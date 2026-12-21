@@ -139,6 +139,36 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Validador para presets personalizados de especificaciones técnicas (Solo Admins)
+    function isValidSpecPreset(data) {
+      return data.keys().hasAll(['categoria', 'label', 'normalizedKey'])
+        && data.keys().hasOnly([
+          'categoria',
+          'label',
+          'normalizedKey',
+          'group',
+          'defaultGpu',
+          'creadoEn',
+          'actualizadoEn',
+          'creadoPor'
+        ])
+        && data.categoria is string
+        && data.categoria in ['cpu', 'ram', 'almacenamiento', 'gpu', 'pantalla', 'windows', 'marca']
+        && data.label is string && data.label.size() > 0 && data.label.size() <= 200
+        && data.normalizedKey is string && data.normalizedKey.size() > 0 && data.normalizedKey.size() <= 220
+        && (!('group' in data) || data.group == null || (data.group is string && data.group.size() <= 80))
+        && (!('defaultGpu' in data) || data.defaultGpu == null || (data.defaultGpu is string && data.defaultGpu.size() <= 150))
+        && (!('creadoEn' in data) || data.creadoEn is timestamp || (data.creadoEn is string && data.creadoEn.size() <= 64))
+        && (!('actualizadoEn' in data) || data.actualizadoEn is timestamp || (data.actualizadoEn is string && data.actualizadoEn.size() <= 64))
+        && (!('creadoPor' in data) || data.creadoPor == null || (data.creadoPor is string && data.creadoPor.size() <= 120));
+    }
+
+    // Colección de presets personalizados de especificaciones técnicas (Solo Admins)
+    match /catalogo_specs/{specId} {
+      allow read, delete: if isAdmin();
+      allow create, update: if isAdmin() && isValidSpecPreset(request.resource.data);
+    }
+
     // Denegar todo lo demás por defecto
     match /{document=**} {
       allow read, write: if false;

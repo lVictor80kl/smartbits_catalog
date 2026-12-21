@@ -1021,15 +1021,15 @@ export default function InteligenciaVentas() {
                   </table>
                 </div>
 
-                {/* Mini chips RAM & GPU */}
-                <div className="grid grid-cols-2 gap-3 mt-4">
+                {/* Mini chips RAM, Almacenamiento & GPU */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4">
                   <div className="rounded-xl bg-slate-50 dark:bg-slate-800/50 p-3 border border-slate-200/70 dark:border-slate-700/60">
                     <p className="text-[10px] font-bold uppercase text-slate-400 mb-1.5">Por RAM (Laptops)</p>
                     <div className="space-y-1">
                       {catalogo.porRam.slice(0, 4).map((r) => (
-                        <div key={r.name} className="flex justify-between text-xs">
-                          <span className="font-semibold text-slate-700 dark:text-slate-200">{r.name}</span>
-                          <span className="text-slate-500 dark:text-slate-400">
+                        <div key={r.name} className="flex justify-between text-xs gap-2">
+                          <span className="font-semibold text-slate-700 dark:text-slate-200 truncate">{r.name}</span>
+                          <span className="text-slate-500 dark:text-slate-400 shrink-0 tabular-nums">
                             {r.unidades} u. · <strong className="text-emerald-600 dark:text-emerald-400">{fmtUsdInt(r.ganancia)}</strong>
                           </span>
                         </div>
@@ -1038,12 +1038,28 @@ export default function InteligenciaVentas() {
                     </div>
                   </div>
                   <div className="rounded-xl bg-slate-50 dark:bg-slate-800/50 p-3 border border-slate-200/70 dark:border-slate-700/60">
+                    <p className="text-[10px] font-bold uppercase text-slate-400 mb-1.5">Por Almacenamiento (Laptops)</p>
+                    <div className="space-y-1">
+                      {(catalogo.porAlmacenamiento || []).slice(0, 4).map((a) => (
+                        <div key={a.name} className="flex justify-between text-xs gap-2">
+                          <span className="font-semibold text-slate-700 dark:text-slate-200 truncate">{a.name}</span>
+                          <span className="text-slate-500 dark:text-slate-400 shrink-0 tabular-nums">
+                            {a.unidades} u. · <strong className="text-emerald-600 dark:text-emerald-400">{fmtUsdInt(a.ganancia)}</strong>
+                          </span>
+                        </div>
+                      ))}
+                      {(!catalogo.porAlmacenamiento || catalogo.porAlmacenamiento.length === 0) && (
+                        <span className="text-xs text-slate-400">Sin datos</span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-slate-50 dark:bg-slate-800/50 p-3 border border-slate-200/70 dark:border-slate-700/60">
                     <p className="text-[10px] font-bold uppercase text-slate-400 mb-1.5">GPU Dedicada vs Integrada</p>
                     <div className="space-y-1">
                       {catalogo.porGpu.map((g) => (
-                        <div key={g.name} className="flex justify-between text-xs">
-                          <span className="font-semibold text-slate-700 dark:text-slate-200">{g.name}</span>
-                          <span className="text-slate-500 dark:text-slate-400">
+                        <div key={g.name} className="flex justify-between text-xs gap-2">
+                          <span className="font-semibold text-slate-700 dark:text-slate-200 truncate">{g.name}</span>
+                          <span className="text-slate-500 dark:text-slate-400 shrink-0 tabular-nums">
                             {g.unidades} u. · <strong className="text-emerald-600 dark:text-emerald-400">{g.roiPct}% ROI</strong>
                           </span>
                         </div>

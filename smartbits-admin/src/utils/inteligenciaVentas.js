@@ -76,16 +76,17 @@ export function normalizarCpu(raw) {
   const s = String(raw || '').toLowerCase().trim();
   if (!s) return 'Sin especificar';
   if (/\b(apple|m1|m2|m3|m4)\b/.test(s) && /\bm[1-4]\b/.test(s)) return 'Apple M-Series';
+  if (/snapdragon/.test(s)) return 'Qualcomm Snapdragon';
   if (/core\s*ultra/.test(s)) return 'Intel Core Ultra';
-  if (/\bi9\b|core\s*9/.test(s)) return 'Intel Core i9';
-  if (/\bi7\b|core\s*7/.test(s)) return 'Intel Core i7';
-  if (/\bi5\b|core\s*5/.test(s)) return 'Intel Core i5';
-  if (/\bi3\b|core\s*3/.test(s)) return 'Intel Core i3';
-  if (/ryzen\s*9|\br9\b/.test(s)) return 'AMD Ryzen 9';
-  if (/ryzen\s*7|\br7\b/.test(s)) return 'AMD Ryzen 7';
-  if (/ryzen\s*5|\br5\b/.test(s)) return 'AMD Ryzen 5';
-  if (/ryzen\s*3|\br3\b/.test(s)) return 'AMD Ryzen 3';
-  if (/celeron|pentium|n4\d{3}|n5\d{3}|n100|n200/.test(s)) return 'Intel Celeron/Pentium';
+  if (/\bi9\b|core\s*9\b/.test(s)) return 'Intel Core i9';
+  if (/\bi7\b|core\s*(?:7\b|i7)/.test(s)) return 'Intel Core i7';
+  if (/\bi5\b|core\s*(?:5\b|i5)/.test(s)) return 'Intel Core i5';
+  if (/\bi3\b|core\s*(?:3\b|i3)/.test(s)) return 'Intel Core i3';
+  if (/ryzen\s*(?:ai\s*)?9|\br9\b/.test(s)) return 'AMD Ryzen 9';
+  if (/ryzen\s*(?:ai\s*)?7|\br7\b/.test(s)) return 'AMD Ryzen 7';
+  if (/ryzen\s*(?:ai\s*)?5|\br5\b/.test(s)) return 'AMD Ryzen 5';
+  if (/ryzen\s*(?:ai\s*)?3|\br3\b/.test(s)) return 'AMD Ryzen 3';
+  if (/celeron|pentium|processor\s*n\d{3}|n4\d{3}|n5\d{3}|n100|n150|n200/.test(s)) return 'Intel Celeron/Pentium';
   if (/athlon|a[4689]-|a1[02]-/.test(s)) return 'AMD Athlon/A-Series';
   if (/xeon/.test(s)) return 'Intel Xeon';
   return 'Otro CPU';
@@ -104,10 +105,27 @@ export function normalizarRam(raw) {
   return '32 GB+';
 }
 
+export function normalizarAlmacenamiento(raw) {
+  const s = String(raw || '').toLowerCase().trim();
+  if (!s) return 'Sin especificar';
+  const match = s.match(/(\d+(?:[.,]\d+)?)\s*(tb|gb)/);
+  if (!match) return 'Sin especificar';
+  const num = parseFloat(match[1].replace(',', '.'));
+  if (!Number.isFinite(num) || num <= 0) return 'Sin especificar';
+  const gb = match[2] === 'tb' ? num * 1024 : num;
+  if (gb <= 128) return '128 GB';
+  if (gb <= 256) return '256 GB';
+  if (gb <= 512) return '512 GB';
+  if (gb <= 1024) return '1 TB';
+  return '2 TB+';
+}
+
 export function clasificarGpu(raw) {
   const s = String(raw || '').toLowerCase().trim();
   if (!s) return 'Integrada';
-  const esDedicada = /(rtx|gtx|geforce|nvidia|quadro|radeon\s*rx|rx\s*\d{3,4}|radeon\s*pro|mx\d{3}|arc\s*a\d|t\d{3,4}\s|a\d{3,4}\s|dedicad)/.test(s);
+  if (s.startsWith('dedicada:') || s.startsWith('dedicados:')) return 'GPU Dedicada';
+  if (s.startsWith('integrada:') || s.startsWith('integrados:')) return 'Integrada';
+  const esDedicada = /(rtx|gtx|geforce|nvidia|quadro|radeon\s*rx\s*\d|rx\s*\d{3,4}|radeon\s*pro|mx\d{3}|arc\s*a\d|t\d{3,4}\b|a\d{3,4}\b|dedicad)/.test(s);
   return esDedicada ? 'GPU Dedicada' : 'Integrada';
 }
 
@@ -283,6 +301,7 @@ function construirRegistrosVenta({ laptops = [], componentes = [], ventas = [], 
       cpuRaw: l.cpu || l.procesador || '',
       cpuFamilia: normalizarCpu(l.cpu || l.procesador),
       ramFamilia: normalizarRam(l.ram),
+      almacenamientoFamilia: normalizarAlmacenamiento(l.almacenamiento),
       gpuTipo: clasificarGpu(l.gpu),
       fechaCompra: parseFecha(l.fecha_compra),
       fechaDisponible: parseFecha(l.fecha_disponible),
@@ -339,6 +358,7 @@ function construirRegistrosVenta({ laptops = [], componentes = [], ventas = [], 
       cpuRaw: '',
       cpuFamilia: null,
       ramFamilia: null,
+      almacenamientoFamilia: null,
       gpuTipo: null,
       fechaCompra: parseFecha(c.fecha_compra),
       fechaDisponible: parseFecha(c.fecha_disponible),
@@ -396,6 +416,7 @@ function construirRegistrosVenta({ laptops = [], componentes = [], ventas = [], 
       cpuRaw: '',
       cpuFamilia: null,
       ramFamilia: null,
+      almacenamientoFamilia: null,
       gpuTipo: null,
       fechaCompra: null,
       fechaDisponible: null,
@@ -890,6 +911,7 @@ export function calcularInteligenciaVentas({
   const porMarca = agruparDimension(ventasPeriodo, v => v.marca || 'Otra');
   const porCpu = agruparDimension(ventasLaptops, v => v.cpuFamilia);
   const porRam = agruparDimension(ventasLaptops, v => v.ramFamilia);
+  const porAlmacenamiento = agruparDimension(ventasLaptops, v => v.almacenamientoFamilia);
   const porGpu = agruparDimension(ventasLaptops, v => v.gpuTipo);
 
   // Bandas de precio + stock actual por banda (para detector de huecos)
@@ -1146,6 +1168,7 @@ export function calcularInteligenciaVentas({
       porMarca,
       porCpu,
       porRam,
+      porAlmacenamiento,
       porGpu,
       porBandaPrecio,
       topRentables,

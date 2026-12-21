@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {
   normalizarCpu,
   normalizarRam,
+  normalizarAlmacenamiento,
   clasificarGpu,
   obtenerBandaPrecio,
   calcularInteligenciaVentas,
@@ -19,13 +20,29 @@ assert.equal(normalizarCpu('i7 12va generacion'), 'Intel Core i7');
 assert.equal(normalizarCpu('AMD Ryzen 5 5500U'), 'AMD Ryzen 5');
 assert.equal(normalizarCpu('Apple M2 Pro'), 'Apple M-Series');
 assert.equal(normalizarCpu('Intel Celeron N4020'), 'Intel Celeron/Pentium');
+assert.equal(normalizarCpu('Intel Core i7-1265U 4.80 GHz 10 núcleos 12 hilos'), 'Intel Core i7');
+assert.equal(normalizarCpu('AMD Ryzen AI 7 350 5.00 GHz 8 núcleos 16 hilos'), 'AMD Ryzen 7');
+assert.equal(normalizarCpu('Intel Core 5 120U 5.00 GHz 10 núcleos 12 hilos'), 'Intel Core i5');
+assert.equal(normalizarCpu('Intel Core Ultra 7 155H 4.80 GHz 16 núcleos 22 hilos'), 'Intel Core Ultra');
+assert.equal(normalizarCpu('Qualcomm Snapdragon X Elite 3.80 GHz 12 núcleos'), 'Qualcomm Snapdragon');
+assert.equal(normalizarCpu('Intel Processor N100 3.40 GHz 4 núcleos 4 hilos'), 'Intel Celeron/Pentium');
 assert.equal(normalizarCpu(''), 'Sin especificar');
 
 assert.equal(normalizarRam('16GB DDR4'), '16 GB');
+assert.equal(normalizarRam('16 GB DDR4 3200 MHz 1/2 slot expandible'), '16 GB');
 assert.equal(normalizarRam('8 GB'), '8 GB');
 assert.equal(normalizarRam('32GB DDR5'), '32 GB+');
 
+assert.equal(normalizarAlmacenamiento('256 Gb SSD Nvme Hynix'), '256 GB');
+assert.equal(normalizarAlmacenamiento('512 GB SSD NVMe Gen4'), '512 GB');
+assert.equal(normalizarAlmacenamiento('1 TB SSD NVMe WD'), '1 TB');
+assert.equal(normalizarAlmacenamiento('2 TB SSD NVMe'), '2 TB+');
+assert.equal(normalizarAlmacenamiento('128 GB eMMC'), '128 GB');
+assert.equal(normalizarAlmacenamiento(''), 'Sin especificar');
+
 assert.equal(clasificarGpu('NVIDIA GeForce RTX 3060 6GB'), 'GPU Dedicada');
+assert.equal(clasificarGpu('Dedicada: NVIDIA GeForce RTX 4060 8 GB'), 'GPU Dedicada');
+assert.equal(clasificarGpu('Integrada: Intel Iris Xe Graphics'), 'Integrada');
 assert.equal(clasificarGpu('Intel Iris Xe Graphics'), 'Integrada');
 assert.equal(clasificarGpu(''), 'Integrada');
 
@@ -45,6 +62,7 @@ const laptops = [
     marca: 'Lenovo',
     cpu: 'Intel Core i5-1145G7',
     ram: '16GB',
+    almacenamiento: '512 GB SSD NVMe',
     gpu: 'Intel Iris Xe',
     disponibilidad: 'No disponible',
     fecha_compra: '2026-04-25',
@@ -62,6 +80,7 @@ const laptops = [
     marca: 'Dell',
     cpu: 'Intel Core i5-1135G7',
     ram: '16GB',
+    almacenamiento: '256 GB SSD NVMe',
     gpu: 'Integrada',
     disponibilidad: 'No disponible',
     fecha_compra: '2026-04-20',
@@ -79,6 +98,7 @@ const laptops = [
     marca: 'HP',
     cpu: 'Intel Core i7-10610U',
     ram: '16GB',
+    almacenamiento: '512 GB SSD NVMe Gen4',
     gpu: 'Intel UHD',
     disponibilidad: 'No disponible',
     fecha_compra: '2026-03-15',
@@ -111,6 +131,7 @@ const laptops = [
     marca: 'Lenovo',
     cpu: 'Intel Core i5-1135G7',
     ram: '16GB',
+    almacenamiento: '256 GB SSD NVMe',
     gpu: 'Integrada',
     disponibilidad: 'Disponible',
     fecha_compra: '2026-04-10',
@@ -191,6 +212,13 @@ assert.equal(res.kpis.costoVentas, 330 + 300 + 380 + 60);
 assert.equal(res.kpis.gananciaBruta, 120 + 120 + 120 + 30);
 assert.equal(res.kpis.gastosOperativos, 250);
 assert.equal(res.kpis.utilidadNeta, 390 - 250);
+
+// Verificar desglose por Almacenamiento (lap-1 + lap-3 = 512 GB; lap-2 = 256 GB)
+assert.equal(res.catalogo.porAlmacenamiento.length, 2);
+const alm512 = res.catalogo.porAlmacenamiento.find((a) => a.name === '512 GB');
+const alm256 = res.catalogo.porAlmacenamiento.find((a) => a.name === '256 GB');
+assert.equal(alm512?.unidades, 2);
+assert.equal(alm256?.unidades, 1);
 
 // Verificar MoM (Mayo = 450+420+90=960 vs Abril = 500 -> +92%)
 assert.equal(res.contable.crecimientoMoM.mesActual.ingresos, 960);

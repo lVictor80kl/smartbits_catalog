@@ -14,6 +14,9 @@ import {
 } from '../../utils/reconciliarPagosCompra';
 import { tieneEnvioPagado } from '../../utils/costos';
 import GastosAdicionalesModal from '../../components/GastosAdicionalesModal';
+import SpecCombobox from '../../components/ui/SpecCombobox';
+import { useSpecsCatalog } from '../../services/specsCatalogService';
+import { RAM_QUICK_CHIPS, STORAGE_QUICK_CHIPS } from '../../data/specsCatalog';
 
 
 export default function EditLaptop() {
@@ -75,7 +78,13 @@ export default function EditLaptop() {
   const [fechaDisponibleExistente, setFechaDisponibleExistente] = useState(null);
   const [laptopOriginal, setLaptopOriginal] = useState(null);
   const [envioPendienteItem, setEnvioPendienteItem] = useState(null);
+  const [gpuAutoFilled, setGpuAutoFilled] = useState(false);
   const { todasCuentas, cuentasBS = [], cuentasUSD = [], tasaCambio } = useCuentasCaja();
+  const {
+    catalog: specsCatalog,
+    savePreset: saveSpecPreset,
+    deletePreset: deleteSpecPreset,
+  } = useSpecsCatalog();
 
   // Cargar datos actuales del equipo si estamos en modo edición
   useEffect(() => {
@@ -240,7 +249,19 @@ export default function EditLaptop() {
 
   const handleChange = (e) => {
     const { name, value } = e.target;
+    if (name === 'gpu') {
+      setGpuAutoFilled(false);
+    }
     setFormData(prev => ({ ...prev, [name]: value }));
+  };
+
+  const handleSelectCpu = (option) => {
+    if (!option?.defaultGpu) return;
+    setFormData(prev => {
+      if (String(prev.gpu || '').trim() !== '') return prev;
+      setGpuAutoFilled(true);
+      return { ...prev, gpu: option.defaultGpu };
+    });
   };
 
   // --- Lógica de Pagos Combinados y Comisiones ---
@@ -818,20 +839,16 @@ export default function EditLaptop() {
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">Marca</label>
-                    <select
-                      name="marca" required
-                      value={formData.marca} onChange={handleChange}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 text-sm"
-                    >
-                      <option value="" disabled>Seleccionar marca...</option>
-                      <option value="Dell">Dell</option>
-                      <option value="Lenovo">Lenovo</option>
-                      <option value="HP">HP</option>
-                      <option value="Asus">Asus</option>
-                      <option value="Acer">Acer</option>
-                      <option value="Apple">Apple</option>
-                      <option value="Microsoft">Microsoft</option>
-                    </select>
+                    <SpecCombobox
+                      name="marca"
+                      required
+                      value={formData.marca}
+                      onChange={handleChange}
+                      options={specsCatalog.marca}
+                      placeholder="Buscar marca (ej. Dell, Lenovo, MSI...)"
+                      onSaveCustom={(label) => saveSpecPreset({ categoria: 'marca', label })}
+                      onDeleteCustom={deleteSpecPreset}
+                    />
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">Precio Normal ($USD)</label>
@@ -933,50 +950,86 @@ export default function EditLaptop() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="sm:col-span-2">
                     <label className="block text-sm font-medium text-gray-700 mb-1">Procesador (CPU)</label>
-                    <input
-                      type="text" name="cpu" required
-                      value={formData.cpu} onChange={handleChange}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 text-sm"
+                    <SpecCombobox
+                      name="cpu"
+                      required
+                      value={formData.cpu}
+                      onChange={handleChange}
+                      onSelectOption={handleSelectCpu}
+                      options={specsCatalog.cpu}
+                      placeholder="Buscar CPU (ej. 1265, i7-1355, ryzen 7730, M3...)"
+                      onSaveCustom={(label) => saveSpecPreset({ categoria: 'cpu', label })}
+                      onDeleteCustom={deleteSpecPreset}
+                      helperText="Escribe solo el modelo o código para ver el formato completo estandarizado."
                     />
                   </div>
-                  <div>
+                  <div className="sm:col-span-2">
                     <label className="block text-sm font-medium text-gray-700 mb-1">Memoria RAM</label>
-                    <input
-                      type="text" name="ram" required
-                      value={formData.ram} onChange={handleChange}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 text-sm"
+                    <SpecCombobox
+                      name="ram"
+                      required
+                      value={formData.ram}
+                      onChange={handleChange}
+                      options={specsCatalog.ram}
+                      placeholder="Buscar RAM (ej. 16 ddr4, 32 ddr5 5600...)"
+                      quickChips={RAM_QUICK_CHIPS}
+                      onSaveCustom={(label) => saveSpecPreset({ categoria: 'ram', label })}
+                      onDeleteCustom={deleteSpecPreset}
+                      helperText="Usa un preset base si viene en tránsito y agrega MHz/slots con los chips al llegar al taller."
                     />
                   </div>
-                  <div>
+                  <div className="sm:col-span-2">
                     <label className="block text-sm font-medium text-gray-700 mb-1">Almacenamiento</label>
-                    <input
-                      type="text" name="almacenamiento" required
-                      value={formData.almacenamiento} onChange={handleChange}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 text-sm"
+                    <SpecCombobox
+                      name="almacenamiento"
+                      required
+                      value={formData.almacenamiento}
+                      onChange={handleChange}
+                      options={specsCatalog.almacenamiento}
+                      placeholder="Buscar SSD (ej. 512 nvme, 1 tb gen4...)"
+                      quickChips={STORAGE_QUICK_CHIPS}
+                      onSaveCustom={(label) => saveSpecPreset({ categoria: 'almacenamiento', label })}
+                      onDeleteCustom={deleteSpecPreset}
                     />
                   </div>
                   <div className="sm:col-span-2">
                     <label className="block text-sm font-medium text-gray-700 mb-1">Gráficos (GPU)</label>
-                    <input
-                      type="text" name="gpu" required
-                      value={formData.gpu} onChange={handleChange}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 text-sm"
+                    <SpecCombobox
+                      name="gpu"
+                      required
+                      value={formData.gpu}
+                      onChange={handleChange}
+                      options={specsCatalog.gpu}
+                      placeholder="Buscar GPU (ej. iris xe, rtx 4060, radeon 780m...)"
+                      badge={gpuAutoFilled ? 'Auto-completado desde CPU — cámbialo si trae gráfica dedicada' : null}
+                      onSaveCustom={(label) => saveSpecPreset({ categoria: 'gpu', label })}
+                      onDeleteCustom={deleteSpecPreset}
                     />
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">Pantalla</label>
-                    <input
-                      type="text" name="pantalla" required
-                      value={formData.pantalla} onChange={handleChange}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 text-sm"
+                    <SpecCombobox
+                      name="pantalla"
+                      required
+                      value={formData.pantalla}
+                      onChange={handleChange}
+                      options={specsCatalog.pantalla}
+                      placeholder="Ej. 15.6 FHD, 14 OLED..."
+                      onSaveCustom={(label) => saveSpecPreset({ categoria: 'pantalla', label })}
+                      onDeleteCustom={deleteSpecPreset}
                     />
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">Sistema Operativo</label>
-                    <input
-                      type="text" name="windows" required
-                      value={formData.windows} onChange={handleChange}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 text-sm"
+                    <SpecCombobox
+                      name="windows"
+                      required
+                      value={formData.windows}
+                      onChange={handleChange}
+                      options={specsCatalog.windows}
+                      placeholder="Ej. Windows 11 Pro..."
+                      onSaveCustom={(label) => saveSpecPreset({ categoria: 'windows', label })}
+                      onDeleteCustom={deleteSpecPreset}
                     />
                   </div>
                   <div className="grid grid-cols-2 gap-4 sm:col-span-2">
