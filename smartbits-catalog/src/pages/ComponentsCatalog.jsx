@@ -125,7 +125,7 @@ export default function ComponentsCatalog() {
   return (
     <div className="min-h-screen bg-[var(--sb-bg)] w-full pb-28">
       <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 space-y-6">
-        {/* Hero compacto Bento */}
+        {/* Hero compacto */}
         <section className="rounded-[28px] bg-[#0B1013] border-[1.5px] border-[#5CE1E6] p-6 sm:p-8 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
             <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#5CE1E6] mb-2">
@@ -133,9 +133,8 @@ export default function ComponentsCatalog() {
             </p>
             <h1 className="font-heading font-black uppercase text-[30px] sm:text-[42px] leading-none tracking-[-0.03em]">
               <span className="text-[#F8FAFC]">
-                <ScrambleText text="COMPONENTES" duration={600} />{' '}
+                <ScrambleText text="COMPONENTES" duration={600} />
               </span>
-              <span className="text-[#5CE1E6]">BENTO</span>
             </h1>
           </div>
           <div className="rounded-[18px] bg-[#5CE1E6] text-[#0B1013] px-5 py-3 shrink-0">

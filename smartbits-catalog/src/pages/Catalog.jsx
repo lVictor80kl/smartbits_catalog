@@ -265,9 +265,9 @@ export default function Catalog() {
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
           {/* Bloque principal 7 cols */}
           <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.38, ease: 'easeOut' }}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.3, ease: 'easeOut' }}
             className="lg:col-span-7 rounded-[28px] bg-[#0B1013] border-[1.5px] border-[#5CE1E6] p-6 sm:p-8 flex flex-col justify-center"
           >
             <p className="text-[11px] sm:text-xs font-bold uppercase tracking-[0.18em] text-[#5CE1E6] mb-2">
