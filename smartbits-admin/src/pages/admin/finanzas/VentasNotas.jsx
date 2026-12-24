@@ -164,6 +164,27 @@ export default function VentasNotas() {
     );
   });
 
+  // Helper compartido para localizar el/los documentos de historico_ingresos asociados a una venta
+  const buscarHistoricoIngresosDeVenta = async (ventaItem) => {
+    const consultas = [
+      query(collection(db, 'historico_ingresos'), where('referencia_id', '==', ventaItem.id)),
+      query(collection(db, 'historico_ingresos'), where('id_venta_detalle', '==', ventaItem.id)),
+    ];
+    if (ventaItem.laptopId) {
+      consultas.push(query(collection(db, 'historico_ingresos'), where('laptopId', '==', ventaItem.laptopId)));
+    }
+    if (ventaItem.componenteId) {
+      consultas.push(query(collection(db, 'historico_ingresos'), where('componenteId', '==', ventaItem.componenteId)));
+    }
+    const snaps = await Promise.all(consultas.map(q => getDocs(q).catch(() => null)));
+    const docsMap = new Map();
+    for (const s of snaps) {
+      if (!s) continue;
+      for (const d of s.docs) docsMap.set(d.id, d);
+    }
+    return Array.from(docsMap.values());
+  };
+
   // --- ABRIR MODAL EDICIÓN CLIENTE / LAPTOP ---
   const openEditCliente = (item) => {
     if (esPeriodoCerrado(item.fecha, periodosCerradosSet)) {
@@ -262,6 +283,24 @@ export default function VentasNotas() {
       }
 
       await updateDoc(doc(db, 'ventas', item.id), updatesVenta);
+
+      // Si cambió la laptop asignada a la venta, sincronizar ganancia y referencia en historico_ingresos
+      if (updatesVenta.ganancia !== undefined) {
+        try {
+          const histDocs = await buscarHistoricoIngresosDeVenta(item);
+          const hSwapUpdates = {
+            ganancia: parseFloat(Number(updatesVenta.ganancia).toFixed(2)),
+            laptopId: updatesVenta.laptopId,
+            concepto: `Venta de ${updatesVenta.marca || ''} ${updatesVenta.modelo || ''}`.trim(),
+          };
+          for (const docH of histDocs) {
+            await updateDoc(doc(db, 'historico_ingresos', docH.id), hSwapUpdates);
+          }
+        } catch (errH) {
+          console.warn("No se pudo sincronizar historico_ingresos al cambiar equipo:", errH);
+        }
+      }
+
       setEditClienteModal({ open: false, item: null, processing: false });
       alert("Venta actualizada correctamente.");
       fetchData();
@@ -534,17 +573,17 @@ export default function VentasNotas() {
         });
       }
 
-      // 5. Actualizar historico_ingresos si existe
+      // 5. Actualizar historico_ingresos si existe (incluyendo ganancia para mantener conciliación en $0.00)
       try {
-        const qH = query(collection(db, 'historico_ingresos'), where('referencia_id', '==', item.id));
-        const snapH = await getDocs(qH);
+        const histDocs = await buscarHistoricoIngresosDeVenta(item);
         const primerPagoBs = metodosLimpios.find(p => p.moneda === 'BS');
         const hUpdates = {
           monto: parseFloat(nuevoTotalVentaUSD.toFixed(2)),
           monto_original: primerPagoBs ? primerPagoBs.monto : parseFloat(nuevoTotalVentaUSD.toFixed(2)),
           moneda_original: primerPagoBs ? 'BS' : 'USD',
-          tasa_cambio: tasaNum || null,
-          metodo_pago: metodosLimpios[0]?.metodo || '',
+          tasa_cambio: primerPagoBs ? (tasaNum || null) : 1,
+          ganancia: nuevaGanancia,
+          metodo_pago: metodosLimpios[0]?.cuentaKey || metodosLimpios[0]?.metodo || '',
           cuenta: metodosLimpios[0]?.cuentaKey || '',
           precio_total_usd: parseFloat(precioTotalFinal.toFixed(2)),
           monto_pagado_usd: parseFloat(nuevoTotalVentaUSD.toFixed(2)),
@@ -552,26 +591,11 @@ export default function VentasNotas() {
           descuento_pct: parseFloat(descuentoPct.toFixed(2)),
           saldo_pendiente_usd: parseFloat(saldoPendienteUSD.toFixed(2)),
         };
-        for (const docH of snapH.docs) {
+        for (const docH of histDocs) {
           await updateDoc(doc(db, 'historico_ingresos', docH.id), hUpdates);
         }
       } catch (errH) {
         console.warn("No se pudo actualizar historico_ingresos:", errH);
-      }
-
-      // 6. Registrar diferencial Bs si los nuevos pagos en Bs difieren de la tasa global vigente
-      for (const pago of metodosLimpios) {
-        if (pago.moneda === 'BS' && pago.monto > 0 && tasaNum > 0 && tasaCambio > 0) {
-          await registrarSpreadBs({
-            montoBs: pago.monto,
-            tasaUsada: tasaNum,
-            tasaGlobal: tasaCambio,
-            direccion: 'entrada',
-            concepto: `Spread edición pago venta ${item.modelo || item.id}`,
-            origen: 'ventas_notas_edit_pago',
-            referenciaId: item.id,
-          });
-        }
       }
 
       setEditPagoModal({ open: false, item: null, metodosPago: [], processing: false });
